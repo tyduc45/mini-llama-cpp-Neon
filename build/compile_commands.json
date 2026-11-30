@@ -1,0 +1,8 @@
+[
+{
+  "directory": "/Users/krislee/Desktop/cpp_hack/mini-llama-cpp-Neon/build",
+  "command": "/usr/bin/clang++  -I/Users/krislee/Desktop/cpp_hack/mini-llama-cpp-Neon/include/mini_llama -g -arch arm64 -o CMakeFiles/mini_llama_cpp.dir/src/tensor.cc.o -c /Users/krislee/Desktop/cpp_hack/mini-llama-cpp-Neon/src/tensor.cc",
+  "file": "/Users/krislee/Desktop/cpp_hack/mini-llama-cpp-Neon/src/tensor.cc",
+  "output": "CMakeFiles/mini_llama_cpp.dir/src/tensor.cc.o"
+}
+]

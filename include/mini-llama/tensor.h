@@ -32,17 +32,9 @@ namespace mini_llama {
         float at3(int dim_x , int dim_y , int dim_z) const;
         float at3(int dim_x , int dim_y , int dim_z, int dim_w) const;
     };
-    Tensor& MakeTensor1D(int dim_x, float fill = 0.0f) {
-            return Tensor({dim_x}, fill);
-    }
-    Tensor& MakeTensor2D(int dim_x, int dim_y , float fill = 0.0f){
-        return Tensor({dim_x , dim_y} , fill);
-    }
-    Tensor& MakeTensor3D(int dim_x , int dim_y , int dim_z , float 0.0f){
-        return Tensor({dim_x , dim_y , dim_z} , fill);
-    }
-    Tensor& MakeTensor4D(int dim_x , int dim_y , int dim_z , int dim_w, float 0.0f){
-        return Tensor({dim_x , dim_y , dim_z, dim_w} , fill);
-    }
+    Tensor MakeTensor1D(int dim_x, float fill = 0.0);
+    Tensor MakeTensor2D(int dim_x, int dim_y , float fill = 0.0f);
+    Tensor MakeTensor3D(int dim_x , int dim_y , int dim_z , float fill = 0.0f);
+    Tensor MakeTensor4D(int dim_x , int dim_y , int dim_z , int dim_w, float fill =  0.0f);
 }
 #endif
