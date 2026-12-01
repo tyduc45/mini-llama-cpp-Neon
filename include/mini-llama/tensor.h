@@ -21,6 +21,8 @@ namespace mini_llama {
             return data.size();
         }
 
+        int FlatIndex(const std::vector<int>& indices);
+
         // index accessors
         float& at(const std::vector<int>& indices);
         float& at2(int dim_x , int dim_y);
