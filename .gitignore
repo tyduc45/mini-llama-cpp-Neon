@@ -1,0 +1,37 @@
+# Keep project inputs. Everything else is local by default.
+*
+!/.gitignore
+!/CMakeLists.txt
+!/*.md
+!/LICENSE
+
+# Traverse the source, test, and documentation trees.
+!/src/
+!/include/
+!/test/
+!/doc/
+!/src/**/
+!/include/**/
+!/test/**/
+!/doc/**/
+
+!*.c
+!*.cc
+!*.cpp
+!*.cxx
+!*.h
+!*.hh
+!*.hpp
+!*.hxx
+!*.inl
+!*.md
+!/doc/**/*.rst
+!/doc/**/*.txt
+
+# Generated trees can contain C++ sources and text files too.
+build/
+build-*/
+cmake-build-*/
+CMakeFiles/
+Testing/
+.cache/

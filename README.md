@@ -25,7 +25,9 @@ cmake --build build -j4
 
 # unit test
 ```bash
-ctest --test-dir build --output-on-failure
+cmake -S . -B build-test -DBUILD_TESTING=ON
+cmake --build build-test --target mini_llama_tests
+ctest --test-dir build-test --output-on-failure
 ```
 
 # build google test suite
