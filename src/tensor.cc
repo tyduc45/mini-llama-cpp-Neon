@@ -45,13 +45,7 @@ std::size_t CheckedIndex(const Tensor &tensor, const int *indices,
                              std::to_string(tensor.shape.size()) +
                              " for shape " + ShapeString(tensor.shape));
   }
-  const std::size_t count = CheckedElementCount(tensor, caller);
-  if (count != tensor.data.size()) {
-    throw std::runtime_error(
-        std::string(caller) + ": shape " + ShapeString(tensor.shape) +
-        " requires " + std::to_string(count) + " elements, storage contains " +
-        std::to_string(tensor.data.size()));
-  }
+  tensor.ValidateStorage(caller);
 
   std::size_t flat = 0;
   for (std::size_t axis = 0; axis < rank; ++axis) {
@@ -85,6 +79,17 @@ Tensor::Tensor(const std::vector<int> &input_shape, float fill)
 std::size_t Tensor::FlatIndex(const std::vector<int> &indices) const {
   return CheckedIndex(*this, indices.data(), indices.size(),
                       "Tensor::FlatIndex");
+}
+
+void Tensor::ValidateStorage(const char *caller) const {
+  if (!caller) caller = "Tensor";
+  const std::size_t count = CheckedElementCount(*this, caller);
+  if (count != data.size()) {
+    throw std::runtime_error(
+        std::string(caller) + ": shape " + ShapeString(shape) +
+        " requires " + std::to_string(count) + " elements, storage contains " +
+        std::to_string(data.size()));
+  }
 }
 
 float &Tensor::at(const std::vector<int> &indices) {

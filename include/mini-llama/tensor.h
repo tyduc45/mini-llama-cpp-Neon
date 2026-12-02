@@ -16,6 +16,7 @@ struct Tensor {
   // total number of elements
   std::size_t size() const { return data.size(); }
   std::size_t totalElemNum() const { return data.size(); }
+  void ValidateStorage(const char *caller) const;
 
   std::size_t FlatIndex(const std::vector<int> &indices) const;
 

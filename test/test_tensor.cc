@@ -4,27 +4,11 @@
 #include <stdexcept>
 #include <string>
 
-namespace {
-template <typename Exception, typename Function>
-bool ThrowsWith(Function call, const std::string &expected_message) {
-  try {
-    call();
-  } catch (const Exception &error) {
-    MINI_LLAMA_ASSERT_TRUE(std::string(error.what()).find(expected_message) !=
-                           std::string::npos);
-    return true;
-  } catch (const std::exception &error) {
-    MINI_LLAMA_ASSERT_FAIL("unexpected exception: " << error.what());
-  }
-  MINI_LLAMA_ASSERT_FAIL("expected exception containing " << expected_message);
-}
-} // namespace
-
 bool FlatIndexTest() {
   Tensor t{{1, 2, 3}, 0};
   MINI_LLAMA_ASSERT_EQ(t.FlatIndex({0, 1, 2}), 5);
-  MINI_LLAMA_ASSERT_TRUE(ThrowsWith<std::out_of_range>(
-      [&] { t.FlatIndex({1, 2, 3}); }, "index 1 out of range for axis 0"));
+  MINI_LLAMA_ASSERT_THROWS_WITH(t.FlatIndex({1, 2, 3}), std::out_of_range,
+                                "index 1 out of range for axis 0");
   Tensor t1{{2, 3, 4}, 0};
   MINI_LLAMA_ASSERT_EQ(t1.FlatIndex({1, 2, 3}), 23);
   return true;
@@ -119,14 +103,15 @@ bool At4Test() {
 }
 
 bool TensorConstructionContractTest() {
-  MINI_LLAMA_ASSERT_TRUE(ThrowsWith<std::runtime_error>(
-      [] { Tensor({2, 0}); }, "dimension at axis 1 must be positive, got 0"));
-  MINI_LLAMA_ASSERT_TRUE(
-      ThrowsWith<std::runtime_error>([] { mini_llama::MakeTensor1D(-2); },
-                                     "dimension at axis 0 must be positive"));
+  MINI_LLAMA_ASSERT_THROWS_WITH(Tensor({2, 0}), std::runtime_error,
+                                "dimension at axis 1 must be positive, got 0");
+  MINI_LLAMA_ASSERT_THROWS_WITH(mini_llama::MakeTensor1D(-2),
+                                std::runtime_error,
+                                "dimension at axis 0 must be positive");
   const int large = std::numeric_limits<int>::max();
-  MINI_LLAMA_ASSERT_TRUE(ThrowsWith<std::runtime_error>(
-      [&] { Tensor({large, large, large}); }, "exceeds maximum element count"));
+  MINI_LLAMA_ASSERT_THROWS_WITH(Tensor({large, large, large}),
+                                std::runtime_error,
+                                "exceeds maximum element count");
 
   const Tensor scalar(std::vector<int>{}, 7.0f);
   MINI_LLAMA_ASSERT_EQ(scalar.at({}), 7.0f);
@@ -136,26 +121,26 @@ bool TensorConstructionContractTest() {
 bool TensorIndexContractTest() {
   Tensor matrix({2, 3});
   const Tensor &view = matrix;
-  MINI_LLAMA_ASSERT_TRUE(ThrowsWith<std::runtime_error>(
-      [&] { matrix.FlatIndex({0}); }, "index count 1, expected 2"));
-  MINI_LLAMA_ASSERT_TRUE(ThrowsWith<std::runtime_error>(
-      [&] { view.at({0, 0, 0}); }, "Tensor::at: index count 3, expected 2"));
-  MINI_LLAMA_ASSERT_TRUE(ThrowsWith<std::runtime_error>(
-      [&] { matrix.at1(0); }, "Tensor::at1: index count 1, expected 2"));
-  MINI_LLAMA_ASSERT_TRUE(ThrowsWith<std::runtime_error>(
-      [&] { view.at3(0, 0, 0); }, "Tensor::at3: index count 3, expected 2"));
-  MINI_LLAMA_ASSERT_TRUE(ThrowsWith<std::out_of_range>(
-      [&] { matrix.at({0, -1}); }, "index -1 out of range for axis 1"));
-  MINI_LLAMA_ASSERT_TRUE(ThrowsWith<std::out_of_range>(
-      [&] { view.at2(0, 3); }, "index 3 out of range for axis 1 with size 3"));
+  MINI_LLAMA_ASSERT_THROWS_WITH(matrix.FlatIndex({0}), std::runtime_error,
+                                "index count 1, expected 2");
+  MINI_LLAMA_ASSERT_THROWS_WITH(view.at({0, 0, 0}), std::runtime_error,
+                                "Tensor::at: index count 3, expected 2");
+  MINI_LLAMA_ASSERT_THROWS_WITH(matrix.at1(0), std::runtime_error,
+                                "Tensor::at1: index count 1, expected 2");
+  MINI_LLAMA_ASSERT_THROWS_WITH(view.at3(0, 0, 0), std::runtime_error,
+                                "Tensor::at3: index count 3, expected 2");
+  MINI_LLAMA_ASSERT_THROWS_WITH(matrix.at({0, -1}), std::out_of_range,
+                                "index -1 out of range for axis 1");
+  MINI_LLAMA_ASSERT_THROWS_WITH(view.at2(0, 3), std::out_of_range,
+                                "index 3 out of range for axis 1 with size 3");
 
   Tensor four_dimensional({2, 3, 4, 5});
-  MINI_LLAMA_ASSERT_TRUE(
-      ThrowsWith<std::out_of_range>([&] { four_dimensional.at4(0, 0, 0, 5); },
-                                    "index 5 out of range for axis 3"));
+  MINI_LLAMA_ASSERT_THROWS_WITH(four_dimensional.at4(0, 0, 0, 5),
+                                std::out_of_range,
+                                "index 5 out of range for axis 3");
   matrix.data.pop_back();
-  MINI_LLAMA_ASSERT_TRUE(ThrowsWith<std::runtime_error>(
-      [&] { matrix.at2(1, 2); }, "requires 6 elements, storage contains 5"));
+  MINI_LLAMA_ASSERT_THROWS_WITH(matrix.at2(1, 2), std::runtime_error,
+                                "requires 6 elements, storage contains 5");
   return true;
 }
 

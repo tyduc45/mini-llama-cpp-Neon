@@ -1,6 +1,8 @@
 #ifndef TESTS_TEST_MAIN_H_
 #define TESTS_TEST_MAIN_H_
 
+#include <cmath>
+#include <exception>
 #include <functional>
 #include <iostream>
 #include <string>
@@ -58,5 +60,19 @@ inline bool AssertEqFloat(float a, float b, float torlerance,
     std::cerr << "  ASSERTION FAILED: " << msg << " at " << __FILE__ << ":"    \
               << __LINE__ << "\n";                                             \
     return false;                                                              \
+  } while (0)
+
+#define MINI_LLAMA_ASSERT_THROWS_WITH(expression, exception_type, message)     \
+  do {                                                                         \
+    try {                                                                      \
+      (void)(expression);                                                      \
+    } catch (const exception_type &error) {                                    \
+      MINI_LLAMA_ASSERT_TRUE(std::string(error.what()).find(message) !=        \
+                             std::string::npos);                               \
+      break;                                                                   \
+    } catch (const std::exception &error) {                                    \
+      MINI_LLAMA_ASSERT_FAIL("unexpected exception: " << error.what());        \
+    }                                                                          \
+    MINI_LLAMA_ASSERT_FAIL("expected exception containing " << message);       \
   } while (0)
 #endif
