@@ -3,63 +3,22 @@
 #include <stdexcept>
 #include <string>
 
+#include ""
+#include "mini-llama/ops_dispatch.h"
+
 namespace mini_llama {
-namespace {
-void CheckMatrix(const Tensor &matrix, const char *caller) {
-  if (matrix.shape.size() != 2) {
-    throw std::runtime_error(std::string(caller) + ": expected rank 2, got " +
-                             std::to_string(matrix.shape.size()));
-  }
-  matrix.ValidateStorage(caller);
-}
-} // namespace
 
 // Matrix multiplication: c = a * b
 // a: [m, k], b: [k, n], c: [m, n]
 Tensor Matmul(const Tensor &a, const Tensor &b) {
-  CheckMatrix(a, "Matmul left input");
-  CheckMatrix(b, "Matmul right input");
-  if (a.shape[1] != b.shape[0]) {
-    throw std::runtime_error(
-        "Matmul: left column count " + std::to_string(a.shape[1]) +
-        " must match right row count " + std::to_string(b.shape[0]));
-  }
-  const int m = a.shape[0];
-  const int k = a.shape[1];
-  const int n = b.shape[1];
-  Tensor c{{m, n}, 0.0f};
-  for (int i = 0; i < m; i++) {
-    for (int j = 0; j < n; j++) {
-      float sum = 0.0f;
-      for (int w = 0; w < k; w++) {
-        sum += a.at2(i, w) * b.at2(w, j);
-      }
-      c.at2(i, j) = sum;
-    }
-  }
-  return c;
+  return MatmulDispatch(a, b, DefaultMatmulMode());
 }
 
 // Linear projection: y = x * weight^T
 // x: [in_features] or [1, in_features]
 // weight: [out_features, in_features]
 // result keeps x rank: [out_features] or [1, out_features]
-Tensor Linear(const Tensor &x, const Tensor &weight) {
-  int in_features = weight.shape[1];
-  int out_features = weight.shape[0];
-  bool is_1d = x.shape.size() == 1;
-  Tensor result(is_1d ? std::vector<int>{out_features}
-                      : std::vector<int>{1, out_features},
-                0.0f);
-  for (int j = 0; j < out_features; j++) {
-    float sum = 0.0f;
-    for (int k = 0; k < in_features; k++) {
-      sum += x.data[k] * weight.data[j * in_features + k];
-    }
-    result.data[j] = sum;
-  }
-  return result;
-}
+Tensor Linear(const Tensor &x, const Tensor &weight) {}
 
 // RMSNorm: y = x / sqrt(mean(x^2) + eps) * weight
 // x: [dim], weight: [dim], result: [dim]

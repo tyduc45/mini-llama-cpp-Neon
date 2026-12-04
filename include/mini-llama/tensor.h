@@ -20,6 +20,8 @@ struct Tensor {
 
   std::size_t FlatIndex(const std::vector<int> &indices) const;
 
+  int num_dims() const { return shape.size(); }
+
   // index accessors
   float &at(const std::vector<int> &indices);
   float &at1(int i);

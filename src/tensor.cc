@@ -82,12 +82,13 @@ std::size_t Tensor::FlatIndex(const std::vector<int> &indices) const {
 }
 
 void Tensor::ValidateStorage(const char *caller) const {
-  if (!caller) caller = "Tensor";
+  if (!caller)
+    caller = "Tensor";
   const std::size_t count = CheckedElementCount(*this, caller);
   if (count != data.size()) {
     throw std::runtime_error(
-        std::string(caller) + ": shape " + ShapeString(shape) +
-        " requires " + std::to_string(count) + " elements, storage contains " +
+        std::string(caller) + ": shape " + ShapeString(shape) + " requires " +
+        std::to_string(count) + " elements, storage contains " +
         std::to_string(data.size()));
   }
 }
