@@ -82,16 +82,19 @@ Tensor RmsNorm(const Tensor &x, const Tensor &weight, float eps) {
 // Softmax over a 1D tensor
 // x: [n], result: [n]
 Tensor Softmax(const Tensor &x) {
-  float inv_exp_mean = 0.0f;
+  float inv_exp_sum = 0.0f;
   int dim = x.shape[0];
   Tensor result({dim}, 0.0f);
+  float max = x.data[0];
   for (int i = 0; i < dim; i++) {
-    inv_exp_mean += std::exp(x.at1(i));
+    max = std::fmaxf(max, x.data[i]);
   }
-  inv_exp_mean = inv_exp_mean / dim;
-  inv_exp_mean = 1.0f / inv_exp_mean;
   for (int i = 0; i < dim; i++) {
-    result.at1(i) = std::exp(x.at1(i)) * inv_exp_mean;
+    inv_exp_sum += std::exp(x.data[i] - max);
+  }
+  inv_exp_sum = 1.0f / inv_exp_sum;
+  for (int i = 0; i < dim; i++) {
+    result.at1(i) = std::exp(x.at1(i) - max) * inv_exp_sum;
   }
   return result;
 }
@@ -101,7 +104,8 @@ Tensor Silu(const Tensor &x) {
   int dim = x.shape[0];
   Tensor result({dim}, 0.0f);
   for (int i = 0; i < dim; i++) {
-    result.at1(i) = x.at1(i) * (1.0f / 1.0f + std::exp(-1.0f * x.at1(i)));
+    float val = x.at1(i);
+    result.at1(i) = val / (1.0f + std::exp(-val));
   }
   return result;
 }
@@ -118,9 +122,21 @@ Tensor ElementwiseMul(const Tensor &a, const Tensor &b) {
 }
 
 // SwiGLU: SwiGlu(gate, up) = Silu(gate) * up
-Tensor SwiGlu(const Tensor &gate, const Tensor &up);
+Tensor SwiGlu(const Tensor &gate, const Tensor &up) {
+  return ElementwiseMul(Silu(gate), up);
+}
 
 // Argmax: return FlatIndex of maximum value
-int ArgMax(const Tensor &x);
+int ArgMax(const Tensor &x) {
+  float max = x.data[0];
+  int idx = 0;
+  for (int i = 0; i < x.data.size(); i++) {
+    if (x.data[i] > max) {
+      max = x.data[i];
+      idx = static_cast<int>(i);
+    }
+  }
+  return idx;
+}
 
 } // namespace mini_llama

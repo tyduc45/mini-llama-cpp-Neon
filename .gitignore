@@ -2,6 +2,7 @@
 *
 !/.gitignore
 !/CMakeLists.txt
+!/test/CMakeLists.txt
 !/*.md
 !/LICENSE
 

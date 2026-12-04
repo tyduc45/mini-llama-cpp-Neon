@@ -23,17 +23,18 @@ cmake --build build -j4
 ./build/mini-llama run models/chat/Qwen2-0-0.5B-Instruct-Q8-0.gguf -n 8
 ```
 
-# unit test
+# unit tests
+
+Run all operator and Tensor tests from the repository root.
+
 ```bash
 cmake -S . -B build-test -DBUILD_TESTING=ON
 cmake --build build-test --target mini_llama_tests
-ctest --test-dir build-test --output-on-failure
+(cd build-test && ctest --output-on-failure)
 ```
 
-# build google test suite
+To run only the operator tests after building:
+
 ```bash
-cmake -S . -B build-gtest -DMINI_LLAMA_BUILD_GTEST=ON
-cmake --build build-gtest -j4
-ctest --test-dir build-gtest -R mini-llama-gtests --output-on-failure
+(cd build-test && ctest -R '^ops_tests$' --output-on-failure)
 ```
-

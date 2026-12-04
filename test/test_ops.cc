@@ -1,0 +1,230 @@
+#include "test_main.h"
+#include "test_names.h"
+
+#include <stdexcept>
+#include <string>
+
+namespace {
+bool CheckValues(const Tensor &result, const std::vector<int> &shape,
+                 const std::vector<float> &expected) {
+  MINI_LLAMA_ASSERT_EQ(result.shape, shape);
+  MINI_LLAMA_ASSERT_EQ(result.data.size(), expected.size());
+  for (std::size_t i = 0; i < expected.size(); ++i) {
+    MINI_LLAMA_ASSERT_TRUE(std::isfinite(result.data[i]));
+    MINI_LLAMA_ASSERT_NEAR(result.data[i], expected[i], 1e-6f);
+  }
+  return true;
+}
+
+bool CheckProduct(const Tensor &a, const Tensor &b, const Tensor &expected) {
+  try {
+    const Tensor actual = Matmul(a, b);
+    MINI_LLAMA_ASSERT_EQ(actual.shape, expected.shape);
+    MINI_LLAMA_ASSERT_EQ(actual.data, expected.data);
+  } catch (const std::exception &error) {
+    MINI_LLAMA_ASSERT_FAIL("valid Matmul threw: " << error.what());
+  }
+  return true;
+}
+
+bool RectangularProduct() {
+  Tensor a({2, 3});
+  a.data = {1, 2, 3, -1, 0, 2};
+  Tensor b({3, 4});
+  b.data = {1, 2, 0, -1, 0, 1, 3, 2, 2, -1, 1, 0};
+  Tensor expected({2, 4});
+  expected.data = {7, 1, 9, 3, 3, -4, 2, 1};
+  return CheckProduct(a, b, expected);
+}
+
+bool RowTimesColumn() {
+  Tensor row({1, 3});
+  row.data = {0.5f, -2.0f, 1.5f};
+  Tensor column({3, 1});
+  column.data = {2, 3, -1};
+  return CheckProduct(row, column, Tensor({1, 1}, -6.5f));
+}
+
+bool ColumnTimesRow() {
+  Tensor column({2, 1});
+  column.data = {0, -2};
+  Tensor row({1, 3});
+  row.data = {1, -3, 0.5f};
+  Tensor expected({2, 3});
+  expected.data = {0, 0, 0, -2, 6, -1};
+  return CheckProduct(column, row, expected);
+}
+
+bool RejectsInvalidShapes(const Tensor &a, const Tensor &b,
+                          const char *message) {
+  try {
+    Matmul(a, b);
+  } catch (const std::runtime_error &error) {
+    MINI_LLAMA_ASSERT_TRUE(std::string(error.what()).find(message) !=
+                           std::string::npos);
+    return true;
+  } catch (const std::exception &error) {
+    MINI_LLAMA_ASSERT_FAIL("expected shape error, got: " << error.what());
+  }
+  MINI_LLAMA_ASSERT_FAIL("Matmul accepted incompatible shapes");
+}
+
+bool MismatchedInnerDimensions() {
+  return RejectsInvalidShapes(
+      Tensor({2, 3}), Tensor({4, 2}),
+      "left column count 3 must match right row count 4");
+}
+
+bool InvalidLeftRank() {
+  return RejectsInvalidShapes(Tensor({2, 3, 1}), Tensor({3, 2}),
+                              "Matmul left input: expected rank 2, got 3");
+}
+
+bool InvalidRightRank() {
+  return RejectsInvalidShapes(Tensor({2, 3}), Tensor({3, 2, 1}),
+                              "Matmul right input: expected rank 2, got 3");
+}
+
+bool MissingAxes() {
+  return RejectsInvalidShapes(Tensor{}, Tensor({1, 1}),
+                              "Matmul left input: expected rank 2, got 0") &&
+         RejectsInvalidShapes(Tensor({1, 1}), Tensor({1}),
+                              "Matmul right input: expected rank 2, got 1");
+}
+
+bool InvalidDimension() {
+  Tensor a({2, 3});
+  a.shape[1] = 0;
+  return RejectsInvalidShapes(
+      a, Tensor({3, 1}),
+      "Matmul left input: dimension at axis 1 must be positive");
+}
+
+bool InvalidStorage() {
+  Tensor b({3, 1});
+  b.data.pop_back();
+  return RejectsInvalidShapes(
+      Tensor({2, 3}), b,
+      "Matmul right input: shape [3, 1] requires 3 elements");
+}
+
+struct MatmulTests {
+  MatmulTests() {
+    RegistryTest("matmul_rectangular", RectangularProduct);
+    RegistryTest("matmul_row_times_column", RowTimesColumn);
+    RegistryTest("matmul_column_times_row", ColumnTimesRow);
+    RegistryTest("matmul_mismatched_inner_dimensions",
+                 MismatchedInnerDimensions);
+    RegistryTest("matmul_invalid_left_rank", InvalidLeftRank);
+    RegistryTest("matmul_invalid_right_rank", InvalidRightRank);
+    RegistryTest("matmul_missing_axes", MissingAxes);
+    RegistryTest("matmul_invalid_dimension", InvalidDimension);
+    RegistryTest("matmul_invalid_storage", InvalidStorage);
+  }
+} matmul_tests;
+
+bool CheckProjection(const std::vector<int> &input_shape,
+                     const std::vector<int> &output_shape) {
+  Tensor x(input_shape);
+  x.data = {1, 2, 3};
+  Tensor weight({2, 3});
+  weight.data = {4, 5, 6, -1, 0, 1};
+
+  const Tensor result = mini_llama::Linear(x, weight);
+  const std::vector<float> expected = {32, 2};
+  MINI_LLAMA_ASSERT_EQ(result.shape, output_shape);
+  MINI_LLAMA_ASSERT_EQ(result.data, expected);
+  return true;
+}
+
+struct LinearTests {
+  LinearTests() {
+    RegistryTest("linear_vector", [] { return CheckProjection({3}, {2}); });
+    RegistryTest("linear_single_row",
+                 [] { return CheckProjection({1, 3}, {1, 2}); });
+  }
+} linear_tests;
+
+bool CheckRmsNorm(const std::vector<float> &input,
+                  const std::vector<float> &weights, float eps,
+                  const std::vector<float> &expected) {
+  const std::vector<int> shape = {static_cast<int>(input.size())};
+  Tensor x(shape);
+  x.data = input;
+  Tensor weight(shape);
+  weight.data = weights;
+
+  const Tensor result = mini_llama::RmsNorm(x, weight, eps);
+  return CheckValues(result, shape, expected);
+}
+
+struct RmsNormTests {
+  RmsNormTests() {
+    RegistryTest("rmsnorm_weighted_vector", [] {
+      return CheckRmsNorm({-2, 2, -2}, {3, 0, -1}, 0, {-3, 0, 1});
+    });
+    RegistryTest("rmsnorm_fractional_input", [] {
+      return CheckRmsNorm({0.5f, -0.5f}, {1, 1}, 0, {1, -1});
+    });
+    RegistryTest("rmsnorm_epsilon", [] {
+      return CheckRmsNorm({1, -1}, {1, 1}, 3, {0.5f, -0.5f});
+    });
+    RegistryTest("rmsnorm_zero_input", [] {
+      return CheckRmsNorm({0, 0}, {2, -3}, 1e-5f, {0, 0});
+    });
+  }
+} rmsnorm_tests;
+
+bool SoftmaxNormalizes() {
+  Tensor x({3});
+  x.data = {0, std::log(2.0f), std::log(3.0f)};
+  return CheckValues(mini_llama::Softmax(x), {3}, {1.0f / 6, 1.0f / 3, 0.5f});
+}
+
+bool SoftmaxLargeLogits() {
+  const Tensor x({2}, 1000.0f);
+  return CheckValues(mini_llama::Softmax(x), {2}, {0.5f, 0.5f});
+}
+
+bool SiluSignedInput() {
+  Tensor x({3});
+  x.data = {-1, 0, 1};
+  return CheckValues(mini_llama::Silu(x), {3},
+                     {-0.26894142f, 0, 0.73105858f});
+}
+
+bool ElementwiseProduct() {
+  Tensor a({2, 2});
+  a.data = {1.5f, -2, 0, 4};
+  Tensor b({2, 2});
+  b.data = {2, -3, 5, 0.5f};
+  return CheckValues(mini_llama::ElementwiseMul(a, b), {2, 2}, {3, 6, 0, 2});
+}
+
+bool SwiGluWeightedGate() {
+  Tensor gate({3});
+  gate.data = {-1, 0, 1};
+  Tensor up({3});
+  up.data = {2, 3, -2};
+  return CheckValues(mini_llama::SwiGlu(gate, up), {3},
+                     {-0.53788284f, 0, -1.46211716f});
+}
+
+bool ArgMaxFlatIndex() {
+  Tensor x({2, 2});
+  x.data = {-4, -3, -1, -2};
+  MINI_LLAMA_ASSERT_EQ(mini_llama::ArgMax(x), 2);
+  return true;
+}
+
+struct RemainingOpTests {
+  RemainingOpTests() {
+    RegistryTest("softmax_normalizes", SoftmaxNormalizes);
+    RegistryTest("softmax_large_logits", SoftmaxLargeLogits);
+    RegistryTest("silu_signed_input", SiluSignedInput);
+    RegistryTest("elementwise_product", ElementwiseProduct);
+    RegistryTest("swiglu_weighted_gate", SwiGluWeightedGate);
+    RegistryTest("argmax_flat_index", ArgMaxFlatIndex);
+  }
+} remaining_op_tests;
+} // namespace
