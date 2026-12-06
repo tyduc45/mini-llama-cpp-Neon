@@ -3,7 +3,6 @@
 #include <stdexcept>
 #include <string>
 
-#include ""
 #include "mini-llama/ops_dispatch.h"
 
 namespace mini_llama {
@@ -18,7 +17,9 @@ Tensor Matmul(const Tensor &a, const Tensor &b) {
 // x: [in_features] or [1, in_features]
 // weight: [out_features, in_features]
 // result keeps x rank: [out_features] or [1, out_features]
-Tensor Linear(const Tensor &x, const Tensor &weight) {}
+Tensor Linear(const Tensor &x, const Tensor &weight) {
+  return LinearDispatch(x, weight, DefaultMatmulMode());
+}
 
 // RMSNorm: y = x / sqrt(mean(x^2) + eps) * weight
 // x: [dim], weight: [dim], result: [dim]
