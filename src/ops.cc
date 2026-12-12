@@ -2,8 +2,9 @@
 
 #include <stdexcept>
 #include <string>
+#include <math.h>
 
-#include "mini-llama/ops_dispatch.h"
+#include "../include/mini-llama/ops_dispatch.h"
 
 namespace mini_llama {
 
