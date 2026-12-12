@@ -16,6 +16,18 @@ struct TestCase {
 std::vector<TestCase> &CreateTestSet();
 void RegistryTest(const std::string &name, std::function<bool()> test);
 
+// 阶段测试只注册选中的用例，让链接器能移除其他用例依赖的未实现函数。
+#ifdef MINI_LLAMA_CASES
+#include <string_view>
+#define RegistryTest(name, ...)                                                \
+  do {                                                                         \
+    if constexpr (std::string_view(MINI_LLAMA_CASES).find("|" name "|") !=     \
+                  std::string_view::npos) {                                    \
+      (RegistryTest)(name, __VA_ARGS__);                                       \
+    }                                                                          \
+  } while (false)
+#endif
+
 inline bool AssertTure(bool cond, const char *expr, const char *file,
                        int line) {
   if (!cond) {

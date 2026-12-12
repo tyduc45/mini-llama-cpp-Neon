@@ -1,6 +1,9 @@
 #include "../include/mini-llama/ops_dispatch.h"
 #include "../include/mini-llama/ops_optimized.h"
 
+#include <stdexcept>
+#include <string>
+
 namespace mini_llama {
 
 namespace {

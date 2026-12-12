@@ -1,98 +1,105 @@
 #include "../include/mini-llama/thread_pool.h"
 
-#include <condition_variable>
-#include <functional>
-#include <future>
-#include <memory>
-#include <mutex>
-#include <queue>
-#include <stdexcept>
-#include <thread>
-#include <type_traits>
-#include <utility>
-#include <vector>
-
-using Task = std::function<void()>;
+#include <algorithm>
+#include <cstdint>
 
 namespace mini_llama {
-class ThreadPool {
-public:
-  explicit ThreadPool(int capacity) {
-    try {
-      stop_ = false;
-      if (capacity <= 0) {
-        throw std::runtime_error("capacity should be greater than 0\n");
-      }
-      for (int i = 0; i < capacity; i++) {
-        workers_.emplace_back([this]() { WorkingLoop(); });
-      }
-    } catch (...) {
-      Stop();
-      throw;
+namespace {
+thread_local ThreadPool *current_pool = nullptr;
+} // namespace
+
+ThreadPool::ThreadPool(int capacity) {
+  try {
+    if (capacity <= 0) {
+      throw std::runtime_error("capacity should be greater than 0\n");
     }
+    workers_.reserve(capacity);
+    for (int i = 0; i < capacity; i++) {
+      workers_.emplace_back([this]() { WorkingLoop(); });
+    }
+  } catch (...) {
+    Stop();
+    throw;
   }
-  ~ThreadPool() { Stop(); }
-  void Stop() {
+}
+
+ThreadPool::~ThreadPool() { Stop(); }
+
+void ThreadPool::Stop() {
+  if (current_pool == this) {
+    throw std::logic_error("cannot stop a pool from its own worker");
+  }
+  // 所有调用者都要等到 join 完成，stop_ 只表示已停止接收任务。
+  std::call_once(stop_once_, [this] {
     {
       std::lock_guard<std::mutex> lock(mtx_);
-      if (stop_) {
-        return;
-      }
       stop_ = true;
     }
     should_continue_.notify_all();
     for (auto &worker : workers_) {
-      if (worker.joinable()) {
-        worker.join();
-      }
+      worker.join();
     }
-  }
-  // submit（add ， 3，4）， asnyc call , get result
-  template <typename F, typename... Args>
-  auto Submit(F &&f,
-              Args &&...args) -> std::future<std::invoke_result_t<F, Args...>> {
-    using return_type = std::invoke_result_t<F, Args...>;
-    // using pointer points to the same package object, which is non copyable
-    auto task = std::make_shared<std::packaged_task<return_type()>>(
-        std::bind(std::forward<F>(f), std::forward<Args>(args)...));
+  });
+}
 
-    std::future<return_type> result =
-        task->get_future(); // get result in the future
-
-    {
-      std::lock_guard<std::mutex> lock(mtx_);
-      if (!stop_) {
-        queue_.push([task]() { (*task)(); }); // call in other thread
-      } else {
-        throw std::runtime_error("add work in a stopped thread pool\n");
-      }
-    }
-
-    should_continue_.notify_one();
-    return result;
-  }
-
-private:
-  void WorkingLoop() {
+void ThreadPool::WorkingLoop() {
+  current_pool = this;
+  for (;;) {
     Task task;
-    for (;;) {
-      {
-        std::unique_lock<std::mutex> lock(mtx_);
-        should_continue_.wait(lock,
-                              [this]() { return stop_ || !queue_.empty(); });
-        if (stop_ && queue_.empty()) {
-          return;
-        }
-        task = std::move(queue_.front());
-        queue_.pop();
+    {
+      std::unique_lock<std::mutex> lock(mtx_);
+      should_continue_.wait(lock,
+                            [this]() { return stop_ || !queue_.empty(); });
+      if (stop_ && queue_.empty()) {
+        return;
       }
-      task();
+      task = std::move(queue_.front());
+      queue_.pop();
     }
+    task();
   }
-  std::mutex mtx_;
-  std::vector<std::thread> workers_;
-  std::queue<Task> queue_;
-  std::condition_variable should_continue_;
-  bool stop_;
-};
+}
+
+void parallel_for(ThreadPool &pool, int start, int end, int chunk,
+                  std::function<void(int, int)> op) {
+  if (start >= end || chunk <= 0) {
+    return;
+  }
+
+  std::int64_t n = static_cast<std::int64_t>(end) - start;
+  using Future = decltype(pool.Submit(op, start, chunk));
+  std::vector<Future> result;
+  if (current_pool != &pool) {
+    result.reserve((n - 1) / chunk + 1);
+  }
+
+  try {
+    while (n > 0) {
+      const int local_start = static_cast<int>(end - n);
+      const int local_chunk =
+          static_cast<int>(std::min<std::int64_t>(chunk, n));
+
+      // 同池嵌套时就地执行，避免所有工作线程都在等待子任务。
+      if (current_pool == &pool) {
+        op(local_start, local_chunk);
+      } else {
+        result.emplace_back(pool.Submit(op, local_start, local_chunk));
+      }
+      n -= local_chunk;
+    }
+
+    for (auto &f : result) {
+      f.get();
+    }
+  } catch (...) {
+    // 其他分块可能仍在使用调用方栈上的数据。
+    for (auto &f : result) {
+      if (f.valid()) {
+        f.wait();
+      }
+    }
+    throw;
+  }
+}
+
 } // namespace mini_llama

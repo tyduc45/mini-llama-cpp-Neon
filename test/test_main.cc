@@ -1,5 +1,6 @@
 #include "test_main.h"
 
+#include <algorithm>
 #include <functional>
 
 std::vector<TestCase> &TestRegistry() {
@@ -12,9 +13,29 @@ void RegistryTest(const std::string &name, std::function<bool()> fn) {
 }
 
 int main(int argc, char **argv) {
-  (void)argc;
-  (void)argv;
-  const auto &tests = TestRegistry();
+  const auto &registered = TestRegistry();
+  std::vector<TestCase> selected;
+  if (argc == 3 && std::string(argv[1]) == "--case") {
+    for (const auto &test : registered) {
+      if (test.name == argv[2]) {
+        selected.push_back(test);
+      }
+    }
+    if (selected.size() != 1) {
+      std::cerr << "Expected exactly one test named " << argv[2] << std::endl;
+      return 2;
+    }
+  } else if (argc > 2 && std::string(argv[1]) == "--exclude") {
+    for (const auto &test : registered) {
+      if (std::find(argv + 2, argv + argc, test.name) == argv + argc) {
+        selected.push_back(test);
+      }
+    }
+    if (selected.empty()) {
+      return 2;
+    }
+  }
+  const auto &tests = selected.empty() ? registered : selected;
   int passed = 0;
   int failed = 0;
 
@@ -23,7 +44,14 @@ int main(int argc, char **argv) {
 
   for (const auto &t : tests) {
     std::cout << "[RUN] " << t.name << std::endl;
-    bool ok = t.fn();
+    bool ok = false;
+    try {
+      ok = t.fn();
+    } catch (const std::exception &error) {
+      std::cerr << error.what() << std::endl;
+    } catch (...) {
+      std::cerr << "Unknown exception" << std::endl;
+    }
     if (ok) {
       std::cout << "[PASS] " << t.name << std::endl;
       ++passed;
@@ -36,5 +64,5 @@ int main(int argc, char **argv) {
   std::cout << "========================================" << std::endl;
   std::cout << "Results: " << passed << " passed, " << failed << " failed"
             << std::endl;
-  return failed > 0 ? 1 : 0;
+  return tests.empty() || failed > 0 ? 1 : 0;
 }
