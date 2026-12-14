@@ -60,15 +60,19 @@ void ThreadPool::WorkingLoop() {
   }
 }
 
-void parallel_for(ThreadPool &pool, int start, int end, int chunk,
-                  std::function<void(int, int)> op) {
+ThreadPool &GetThreadPool() {
+  static ThreadPool pool(8);
+  return pool;
+}
+
+void parallel_for_chunks(ThreadPool &pool, int start, int end, int chunk,
+                         std::function<void(int, int)> op) {
   if (start >= end || chunk <= 0) {
     return;
   }
 
   std::int64_t n = static_cast<std::int64_t>(end) - start;
-  using Future = decltype(pool.Submit(op, start, chunk));
-  std::vector<Future> result;
+  std::vector<std::future<void>> result;
   if (current_pool != &pool) {
     result.reserve((n - 1) / chunk + 1);
   }

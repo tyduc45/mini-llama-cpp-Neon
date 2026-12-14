@@ -2,6 +2,7 @@
 #define MINI_LLAMA_THREAD_POOL_H_
 
 #include <condition_variable>
+#include <cstdint>
 #include <functional>
 #include <future>
 #include <memory>
@@ -23,8 +24,8 @@ public:
   void Stop();
 
   template <typename F, typename... Args>
-  auto Submit(F &&f, Args &&...args)
-      -> std::future<std::invoke_result_t<F, Args...>> {
+  auto Submit(F &&f,
+              Args &&...args) -> std::future<std::invoke_result_t<F, Args...>> {
     using Return = std::invoke_result_t<F, Args...>;
     auto task = std::make_shared<std::packaged_task<Return()>>(
         std::bind(std::forward<F>(f), std::forward<Args>(args)...));
@@ -52,11 +53,38 @@ private:
   bool stop_ = false;
 };
 
-// 调用方持有并复用 pool。op 收到分块起点和实际长度，最后一块可以短于 chunk。
-// 空区间或 chunk <= 0 时不提交任务。所有已提交的任务完成后才返回或抛出异常。
-void parallel_for(ThreadPool &pool, int start, int end, int chunk,
-                  std::function<void(int start, int count)> op);
+ThreadPool &GetThreadPool();
+
+// op 接收分块起点和实际长度。空区间或 chunk <= 0 时不提交任务。
+// 所有已提交的分块完成后才返回或抛出异常。同池嵌套时由当前线程执行。
+void parallel_for_chunks(ThreadPool &pool, int start, int end, int chunk,
+                         std::function<void(int, int)> op);
+
+// 每个分块只提交一次，块内逐个调用 loop_body(i)。
+template <typename F>
+void parallel_for(ThreadPool &pool, int start, int end, F loop_body) {
+  if (start >= end) {
+    return;
+  }
+
+  // 以线程数的 4 倍为目标分块数，让先完成的线程可以继续领取任务。
+  const std::int64_t n = static_cast<std::int64_t>(end) - start;
+  const std::int64_t target_tasks = 4LL * pool.Size();
+  const int chunk = static_cast<int>((n - 1) / target_tasks + 1);
+
+  auto run_chunk = [loop_body = std::move(loop_body)](int first,
+                                                      int count) mutable {
+    for (int i = first; i < first + count; ++i) {
+      loop_body(i);
+    }
+  };
+  parallel_for_chunks(pool, start, end, chunk, std::move(run_chunk));
+}
+
+template <typename F> void parallel_for(int start, int end, F loop_body) {
+  parallel_for(GetThreadPool(), start, end, std::move(loop_body));
+}
 
 } // namespace mini_llama
 
-#endif  // MINI_LLAMA_THREAD_POOL_H_
+#endif // MINI_LLAMA_THREAD_POOL_H_

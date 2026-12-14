@@ -13,7 +13,7 @@ file(GLOB test_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/test_*.cc"
 list(REMOVE_ITEM test_sources "${CMAKE_CURRENT_SOURCE_DIR}/test_main.cc")
 
 # One test source per module. The plugin appends cases to test_<module>.cc.
-set(extra_sources_ops ops_dispatch.cc ops.optimized.cc tensor.cc)
+set(extra_sources_ops ops_dispatch.cc ops.optimized.cc tensor.cc thread_pool.cc)
 set(pool_isolated capacity destructor stop reject drain wakeup exception producers)
 
 foreach(source IN LISTS test_sources)
@@ -74,3 +74,16 @@ if(TEST ops_tests)
     set_property(TEST ops_tests APPEND PROPERTY LABELS
         "source:ops_dispatch" "source:ops.optimized" "source:ops_optimized")
 endif()
+
+# Only this target records the worker that completed each output element.
+add_executable(ops_workers ops_workers.cc
+    ../src/ops.optimized.cc ../src/tensor.cc ../src/thread_pool.cc)
+target_link_libraries(ops_workers PRIVATE test_runner)
+target_compile_definitions(ops_workers PRIVATE MINI_LLAMA_TEST_WORKERS)
+add_dependencies(ops_tests ops_workers)
+add_test(NAME ops_workers COMMAND ops_workers)
+set_tests_properties(ops_workers PROPERTIES LABELS "module:ops;target:ops_workers" TIMEOUT 30)
+
+# Measure the normal library without worker instrumentation or a timing assertion.
+add_executable(ops_bench EXCLUDE_FROM_ALL ops_bench.cc)
+target_link_libraries(ops_bench PRIVATE test_config ${PROJECT_NAME})

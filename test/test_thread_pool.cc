@@ -1,4 +1,4 @@
-#include "mini-llama/thread_pool.h"
+#include "../include/mini-llama/thread_pool.h"
 #include "test_main.h"
 
 #include <algorithm>
@@ -13,9 +13,64 @@
 #include <vector>
 
 namespace {
-using mini_llama::ThreadPool;
 using mini_llama::parallel_for;
+using mini_llama::parallel_for_chunks;
+using mini_llama::ThreadPool;
 using namespace std::chrono_literals;
+
+bool AutoChunkIndices() {
+  ThreadPool pool(2);
+  std::atomic<int> hits[20]{};
+  parallel_for(pool, -3, 17, [&](int i) {
+    if (i < -3 || i >= 17) {
+      throw std::runtime_error("index out of range");
+    }
+    ++hits[i + 3];
+  });
+  for (auto &hit : hits) {
+    MINI_LLAMA_ASSERT_EQ(hit.load(), 1);
+  }
+
+  const auto fail = [](int) { throw std::runtime_error("empty range"); };
+  parallel_for(pool, 4, 4, fail);
+  parallel_for(5, 4, fail);
+  return true;
+}
+
+bool AutoChunkNested() {
+  ThreadPool pool(1);
+  int sum = 0;
+  parallel_for(pool, 0, 1, [&](int) {
+    const auto worker = std::this_thread::get_id();
+    parallel_for(pool, 1, 8, [&](int i) {
+      if (std::this_thread::get_id() != worker) {
+        throw std::runtime_error("nested call switched workers");
+      }
+      sum += i;
+    });
+  });
+  MINI_LLAMA_ASSERT_EQ(sum, 28);
+  return true;
+}
+
+bool DefaultPoolLoop() {
+  const auto fail = [](int) { throw std::runtime_error("index callback"); };
+  MINI_LLAMA_ASSERT_THROWS_WITH(parallel_for(0, 1, fail),
+                                std::runtime_error, "index callback");
+
+  std::atomic<int> hits[37]{};
+  const auto caller = std::this_thread::get_id();
+  parallel_for(0, 37, [&](int i) {
+    if (i < 0 || i >= 37 || std::this_thread::get_id() == caller) {
+      throw std::runtime_error("wrong index or worker");
+    }
+    ++hits[i];
+  });
+  for (auto &hit : hits) {
+    MINI_LLAMA_ASSERT_EQ(hit.load(), 1);
+  }
+  return true;
+}
 
 bool ReuseWorkers() {
   ThreadPool pool(2);
@@ -25,8 +80,9 @@ bool ReuseWorkers() {
     auto first = ready[0].get_future();
     auto second = ready[1].get_future();
     int visits[2] = {};
-    parallel_for(pool, 0, 2, 1, [&](int start, int count) {
-      if (start < 0 || start >= 2 || count != 1 || std::this_thread::get_id() == caller) {
+    parallel_for_chunks(pool, 0, 2, 1, [&](int start, int count) {
+      if (start < 0 || start >= 2 || count != 1 ||
+          std::this_thread::get_id() == caller) {
         throw std::runtime_error("expected one item per worker");
       }
       // 两个任务互相等待，确保同一个线程不能连续执行两个分块。
@@ -40,7 +96,9 @@ bool ReuseWorkers() {
     });
     if (round == 50) {
       MINI_LLAMA_ASSERT_THROWS_WITH(
-          parallel_for(pool, 0, 1, 1, [](int, int) { throw std::runtime_error("failed batch"); }),
+          parallel_for_chunks(
+              pool, 0, 1, 1,
+              [](int, int) { throw std::runtime_error("failed batch"); }),
           std::runtime_error, "failed batch");
     }
     MINI_LLAMA_ASSERT_EQ(visits[0], round);
@@ -53,7 +111,7 @@ bool CoverRangeOnce() {
   ThreadPool pool(3);
   for (int n : {-1, 0, 1, 2, 10}) {
     std::atomic<int> hits[10]{};
-    parallel_for(pool, 0, n, 3, [&](int start, int count) {
+    parallel_for_chunks(pool, 0, n, 3, [&](int start, int count) {
       if (start < 0 || count <= 0 || start + count > n) {
         throw std::runtime_error("invalid range");
       }
@@ -71,13 +129,14 @@ bool CoverRangeOnce() {
 bool NestedLoopAndException() {
   ThreadPool pool(1);
   const auto fail = [&](int, int) {
-    parallel_for(pool, 0, 1, 1, [](int, int) { throw std::runtime_error("callback"); });
+    parallel_for_chunks(pool, 0, 1, 1,
+                 [](int, int) { throw std::runtime_error("callback"); });
   };
-  MINI_LLAMA_ASSERT_THROWS_WITH(parallel_for(pool, 0, 1, 1, fail),
+  MINI_LLAMA_ASSERT_THROWS_WITH(parallel_for_chunks(pool, 0, 1, 1, fail),
                                 std::runtime_error, "callback");
   int total = 0;
-  parallel_for(pool, 0, 1, 1, [&](int, int) {
-    parallel_for(pool, 0, 7, 2, [&](int, int count) { total += count; });
+  parallel_for_chunks(pool, 0, 1, 1, [&](int, int) {
+    parallel_for_chunks(pool, 0, 7, 2, [&](int, int count) { total += count; });
   });
   MINI_LLAMA_ASSERT_EQ(total, 7);
   return true;
@@ -87,12 +146,13 @@ bool UnevenRange() {
   ThreadPool pool(4);
   std::mutex mutex;
   std::vector<std::pair<int, int>> blocks;
-  parallel_for(pool, 0, 11, 3, [&](int start, int count) {
+  parallel_for_chunks(pool, 0, 11, 3, [&](int start, int count) {
     std::lock_guard<std::mutex> lock(mutex);
     blocks.emplace_back(start, count);
   });
   std::sort(blocks.begin(), blocks.end());
-  const std::vector<std::pair<int, int>> expected{{0, 3}, {3, 3}, {6, 3}, {9, 2}};
+  const std::vector<std::pair<int, int>> expected{
+      {0, 3}, {3, 3}, {6, 3}, {9, 2}};
   MINI_LLAMA_ASSERT_EQ(blocks, expected);
   return true;
 }
@@ -101,8 +161,8 @@ bool NonpositiveRanges() {
   ThreadPool pool(2);
   std::atomic<int> calls{0};
   const auto callback = [&](int, int) { ++calls; };
-  parallel_for(pool, 0, 0, 4, callback);
-  parallel_for(pool, 0, -8, 4, callback);
+  parallel_for_chunks(pool, 0, 0, 4, callback);
+  parallel_for_chunks(pool, 0, -8, 4, callback);
   MINI_LLAMA_ASSERT_EQ(calls.load(), 0);
   return true;
 }
@@ -112,7 +172,7 @@ bool FixedChunkTail() {
   std::mutex mutex;
   std::vector<std::pair<int, int>> blocks;
   std::atomic<int> hits[18]{};
-  parallel_for(pool, 0, 18, 4, [&](int start, int count) {
+  parallel_for_chunks(pool, 0, 18, 4, [&](int start, int count) {
     if (start < 0 || count <= 0 || count > 4 || start > 18 - count) {
       throw std::runtime_error("invalid chunk");
     }
@@ -134,14 +194,15 @@ bool FixedChunkTail() {
 
 bool ExplicitPoolReuse() {
   ThreadPool pool(1);
-  const auto worker = pool.Submit([] { return std::this_thread::get_id(); }).get();
+  const auto worker =
+      pool.Submit([] { return std::this_thread::get_id(); }).get();
   for (int round = 1; round <= 100; ++round) {
     int visits = 0;
     int next = 5;
-    parallel_for(pool, 4, 5, 1, [&](int, int) {
+    parallel_for_chunks(pool, 4, 5, 1, [&](int, int) {
       thread_local int calls = 0;
       visits = ++calls;
-      parallel_for(pool, 5, 12, 3, [&](int start, int count) {
+      parallel_for_chunks(pool, 5, 12, 3, [&](int start, int count) {
         if (std::this_thread::get_id() != worker || start != next ||
             count != std::min(3, 12 - start)) {
           throw std::runtime_error("wrong nested worker or chunk");
@@ -164,10 +225,10 @@ bool ExplicitPoolException() {
     }
     completed += count;
   };
-  MINI_LLAMA_ASSERT_THROWS_WITH(parallel_for(pool, 0, 18, 4, run),
+  MINI_LLAMA_ASSERT_THROWS_WITH(parallel_for_chunks(pool, 0, 18, 4, run),
                                 std::runtime_error, "failed chunk");
   MINI_LLAMA_ASSERT_EQ(completed.load(), 18 - 4);
-  parallel_for(pool, 1, 5, 4, run);
+  parallel_for_chunks(pool, 1, 5, 4, run);
   MINI_LLAMA_ASSERT_EQ(completed.load(), 18);
   return true;
 }
@@ -180,14 +241,14 @@ bool FixedChunkBoundaries() {
     std::lock_guard<std::mutex> lock(mutex);
     blocks.emplace_back(start, count);
   };
-  parallel_for(pool, 5, 5, 1, record);
-  parallel_for(pool, 6, 5, 1, record);
-  parallel_for(pool, 0, 7, 0, record);
-  parallel_for(pool, 0, 7, -1, record);
+  parallel_for_chunks(pool, 5, 5, 1, record);
+  parallel_for_chunks(pool, 6, 5, 1, record);
+  parallel_for_chunks(pool, 0, 7, 0, record);
+  parallel_for_chunks(pool, 0, 7, -1, record);
   MINI_LLAMA_ASSERT_TRUE(blocks.empty());
 
-  parallel_for(pool, -3, 9, 3, record);
-  parallel_for(pool, 10, 12, 8, record);
+  parallel_for_chunks(pool, -3, 9, 3, record);
+  parallel_for_chunks(pool, 10, 12, 8, record);
   std::sort(blocks.begin(), blocks.end());
   const std::vector<std::pair<int, int>> expected{
       {-3, 3}, {0, 3}, {3, 3}, {6, 3}, {10, 2}};
@@ -202,11 +263,9 @@ bool FixedChunkNestedAndException() {
     if (start == 0) {
       throw std::runtime_error("first chunk");
     }
-    parallel_for(pool, 3, 8, 2, [&](int, int count) {
-      completed += count;
-    });
+    parallel_for_chunks(pool, 3, 8, 2, [&](int, int count) { completed += count; });
   };
-  MINI_LLAMA_ASSERT_THROWS_WITH(parallel_for(pool, 0, 3, 1, run),
+  MINI_LLAMA_ASSERT_THROWS_WITH(parallel_for_chunks(pool, 0, 3, 1, run),
                                 std::runtime_error, "first chunk");
   MINI_LLAMA_ASSERT_EQ(completed.load(), 2 * 5);
   return true;
@@ -224,7 +283,7 @@ bool IndependentPools() {
       throw std::runtime_error("second pool did not progress");
     }
     int total = 0;
-    parallel_for(first, 0, 6, 2, [&](int, int count) {
+    parallel_for_chunks(first, 0, 6, 2, [&](int, int count) {
       if (std::this_thread::get_id() != worker) {
         throw std::runtime_error("nested call switched pools");
       }
@@ -233,9 +292,10 @@ bool IndependentPools() {
     return total;
   });
 
-  MINI_LLAMA_ASSERT_EQ(entered.get_future().wait_for(3s), std::future_status::ready);
+  MINI_LLAMA_ASSERT_EQ(entered.get_future().wait_for(3s),
+                       std::future_status::ready);
   std::atomic<int> blocks{0};
-  parallel_for(second, 0, 6, 2, [&](int, int) { ++blocks; });
+  parallel_for_chunks(second, 0, 6, 2, [&](int, int) { ++blocks; });
   resume.set_value();
   MINI_LLAMA_ASSERT_EQ(active.get(), 6);
   MINI_LLAMA_ASSERT_EQ(blocks.load(), 3);
@@ -245,7 +305,7 @@ bool IndependentPools() {
 bool MoreWorkersThanItems() {
   ThreadPool pool(5);
   std::atomic<int> hits[2]{};
-  parallel_for(pool, 0, 2, 1, [&](int start, int count) {
+  parallel_for_chunks(pool, 0, 2, 1, [&](int start, int count) {
     if (start < 0 || start >= 2 || count != 1) {
       throw std::runtime_error("unexpected block");
     }
@@ -261,7 +321,7 @@ bool ChunkSizeIndependentOfPoolSize() {
     ThreadPool pool(size);
     MINI_LLAMA_ASSERT_EQ(pool.Size(), size);
     std::atomic<int> hits[4]{};
-    parallel_for(pool, 0, 12, 3, [&](int start, int count) {
+    parallel_for_chunks(pool, 0, 12, 3, [&](int start, int count) {
       if (start < 0 || start >= 12 || start % 3 != 0 || count != 3) {
         throw std::runtime_error("chunk size changed with pool size");
       }
@@ -377,7 +437,8 @@ bool WakeAndReturnValue() {
 bool ForwardException() {
   ThreadPool pool(1);
   auto result = pool.Submit([] { throw std::runtime_error("task failed"); });
-  MINI_LLAMA_ASSERT_THROWS_WITH(result.get(), std::runtime_error, "task failed");
+  MINI_LLAMA_ASSERT_THROWS_WITH(result.get(), std::runtime_error,
+                                "task failed");
   return true;
 }
 
@@ -411,18 +472,25 @@ bool ConcurrentProducers() {
 
 struct ThreadPoolTests {
   ThreadPoolTests() {
+    RegistryTest("auto_chunk_indices", AutoChunkIndices);
+    RegistryTest("auto_chunk_nested", AutoChunkNested);
+    RegistryTest("default_pool_loop", DefaultPoolLoop);
     RegistryTest("parallel_for_reuses_workers", ReuseWorkers);
     RegistryTest("parallel_for_covers_range_once", CoverRangeOnce);
     RegistryTest("parallel_for_nested_and_exception", NestedLoopAndException);
     RegistryTest("parallel_for_uneven_range", UnevenRange);
-    RegistryTest("parallel_for_nonpositive_ranges_never_invoke_callback", NonpositiveRanges);
-    RegistryTest("parallel_for_skips_empty_chunks_when_workers_exceed_range", MoreWorkersThanItems);
-    RegistryTest("chunk_size_independent_of_pool_size", ChunkSizeIndependentOfPoolSize);
+    RegistryTest("parallel_for_nonpositive_ranges_never_invoke_callback",
+                 NonpositiveRanges);
+    RegistryTest("parallel_for_skips_empty_chunks_when_workers_exceed_range",
+                 MoreWorkersThanItems);
+    RegistryTest("chunk_size_independent_of_pool_size",
+                 ChunkSizeIndependentOfPoolSize);
     RegistryTest("fixed_chunk_tail", FixedChunkTail);
     RegistryTest("explicit_pool_reuse", ExplicitPoolReuse);
     RegistryTest("explicit_pool_exception", ExplicitPoolException);
     RegistryTest("fixed_chunk_boundaries", FixedChunkBoundaries);
-    RegistryTest("fixed_chunk_nested_and_exception", FixedChunkNestedAndException);
+    RegistryTest("fixed_chunk_nested_and_exception",
+                 FixedChunkNestedAndException);
     RegistryTest("independent_pools", IndependentPools);
     RegistryTest("concurrent_stop", ConcurrentStop);
     RegistryTest("reject_worker_stop", RejectWorkerStop);
@@ -436,4 +504,4 @@ struct ThreadPoolTests {
     RegistryTest("producers", ConcurrentProducers);
   }
 } thread_pool_tests;
-}  // namespace
+} // namespace

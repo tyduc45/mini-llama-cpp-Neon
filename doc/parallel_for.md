@@ -150,8 +150,6 @@ void parallel_for(
     }
 
     int n = end - start;
-    int task_num = std::min(pool.Size(), n);
-
     using Future = decltype(pool.Submit(op, start, chunk));
 
     std::vector<Future> result;
@@ -176,4 +174,54 @@ parallel_for(pool, 0 , 18 , 4 , [](int start, int chunk){ for(int i = start, i <
 );
 ```
 
+嵌套问题
+```cpp
+parallel_for(pool, start, end, [](int local_start, int local_chunk) {
+    for(int i = local_start; i < local_start + local_chunk ; i++){
+        parallel_for(pool , internal_start , internal_chunk , []() {
+           for(int i = internal_start , i < internal_start + internal_chunk; i++) {
+               op(i, j);
+           }
+        });
+    }
+});
+```
+假设就两个线程，仅有的两个线程去执行父任务了， 父任务正在等待子任务执行，但是这个时候已经没有空余线程来执行子任务了，所以就死锁了
+这个时候只需要增加线程池内数量就能解决，但是，你的任务数量是一个变数， 你不能假设你永远都有足够多的线程，所以我们需要别的办法来解决
+这叫做线程池饥饿死锁问题
+
+解决方案1， 当线程执行道子线程的时候， 直接执行任务， 不要提交阻塞
+需求： 需要区分主线程和子线程
+
+```cpp
+thread_local ThreadPool* current_pool = nullptr;
+...
+void parallel_for(ThreadPool& pool , int start , int end , std::function<void(int, int)> op){
+    ...
+    if(current_pool == &pool){
+        op(local_start , local_chunk);
+    } else {
+        future.emplace(pool.Submit(op, local_start , local_chunk));
+    }
+}
+```
+
+```cpp
+void parallel_for(ThreadPool& pool , int start , int end , std::function<void(int)> op) {
+    if(end <= start) {
+        return;
+    }
+    int n = end - start;
+    while(n > 0) {
+        int start = end - n;
+        
+    }
+}
+```
+
+```cpp
+parallel_for(pool, start , end , [&](int i) {
+    // code
+});
+```
 

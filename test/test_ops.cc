@@ -1,3 +1,4 @@
+#include "mini-llama/ops_optimized.h"
 #include "test_main.h"
 #include "test_names.h"
 
@@ -25,6 +26,45 @@ bool CheckProduct(const Tensor &a, const Tensor &b, const Tensor &expected) {
     MINI_LLAMA_ASSERT_FAIL("valid Matmul threw: " << error.what());
   }
   return true;
+}
+
+bool ThreadedProduct() {
+  Tensor b({3, 2});
+  b.data = {1, -2, 0, 3, 4, 1};
+  for (int rows : {1, 37}) {
+    Tensor a({rows, 3});
+    for (int i = 0; i < rows; ++i) {
+      a.at2(i, 0) = i;
+      a.at2(i, 1) = i + 1;
+      a.at2(i, 2) = -1;
+    }
+    const Tensor expected = mini_llama::MatmulNaive(a, b);
+    const Tensor actual = mini_llama::MatmulThreaded(a, b);
+    MINI_LLAMA_ASSERT_EQ(actual.shape, expected.shape);
+    MINI_LLAMA_ASSERT_EQ(actual.data, expected.data);
+  }
+  return true;
+}
+
+bool ThreadedSquareProduct() {
+  Tensor a({2, 2});
+  a.data = {1, 2, 3, 4};
+  Tensor b({2, 2});
+  b.data = {0, 1, 1, 0};
+  return CheckValues(mini_llama::MatmulThreaded(a, b), {2, 2}, {2, 1, 4, 3});
+}
+
+bool ThreadedWideProduct() {
+  Tensor a({1, 3});
+  a.data = {1, -2, 0.5f};
+  Tensor b({3, 4096});
+  for (int j = 0; j < b.shape[1]; ++j) {
+    b.at2(0, j) = j;
+    b.at2(1, j) = 1;
+    b.at2(2, j) = j % 7;
+  }
+  const Tensor expected = mini_llama::MatmulNaive(a, b);
+  return CheckValues(mini_llama::MatmulThreaded(a, b), expected.shape, expected.data);
 }
 
 bool RectangularProduct() {
@@ -110,6 +150,9 @@ bool InvalidStorage() {
 
 struct MatmulTests {
   MatmulTests() {
+    RegistryTest("matmul_threaded", ThreadedProduct);
+    RegistryTest("matmul_threaded_square", ThreadedSquareProduct);
+    RegistryTest("matmul_threaded_wide", ThreadedWideProduct);
     RegistryTest("matmul_rectangular", RectangularProduct);
     RegistryTest("matmul_row_times_column", RowTimesColumn);
     RegistryTest("matmul_column_times_row", ColumnTimesRow);
@@ -137,8 +180,29 @@ bool CheckProjection(const std::vector<int> &input_shape,
   return true;
 }
 
+bool ThreadedProjection(const std::vector<int> &shape) {
+  Tensor x(shape);
+  x.data = {0.5f, -2, 3};
+  for (int outputs : {1, 37, 4096}) {
+    Tensor weight({outputs, 3});
+    for (int j = 0; j < outputs; ++j) {
+      weight.at2(j, 0) = j;
+      weight.at2(j, 1) = j % 5;
+      weight.at2(j, 2) = -1;
+    }
+    const Tensor expected = mini_llama::LinearNaive(x, weight);
+    const Tensor actual = mini_llama::LinearThreaded(x, weight);
+    if (!CheckValues(actual, expected.shape, expected.data)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 struct LinearTests {
   LinearTests() {
+    RegistryTest("linear_threaded_vector", [] { return ThreadedProjection({3}); });
+    RegistryTest("linear_threaded_single_row", [] { return ThreadedProjection({1, 3}); });
     RegistryTest("linear_vector", [] { return CheckProjection({3}, {2}); });
     RegistryTest("linear_single_row",
                  [] { return CheckProjection({1, 3}, {1, 2}); });
