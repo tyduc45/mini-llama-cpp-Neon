@@ -1,6 +1,17 @@
 cmake_minimum_required(VERSION 3.12)
 project(mini_llama_cpp LANGUAGES CXX)
 
+if(NOT MSVC)
+    add_compile_options($<$<CONFIG:Release>:-O2>)
+    if(NOT CMAKE_CROSSCOMPILING)
+        include(CheckCXXCompilerFlag)
+        check_cxx_compiler_flag("-march=native" MINI_LLAMA_HAS_MARCH_NATIVE)
+        if(MINI_LLAMA_HAS_MARCH_NATIVE)
+            add_compile_options($<$<CONFIG:Release>:-march=native>)
+        endif()
+    endif()
+endif()
+
 file(GLOB SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cc")
 add_library(${PROJECT_NAME} STATIC ${SOURCES})
 target_include_directories(${PROJECT_NAME} PUBLIC include)

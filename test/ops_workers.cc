@@ -18,13 +18,14 @@ void RecordOutputWorker(int index) {
 }
 
 namespace {
-bool CheckWorkers(const char *name, int outputs, bool matmul) {
+bool CheckWorkers(const char *name, int outputs,
+                  Tensor (*op)(const Tensor &, const Tensor &)) {
   constexpr int k = 1024;
   const Tensor x({1, k}, 1.0f);
-  const Tensor weight(matmul ? std::vector<int>{k, outputs}
-                             : std::vector<int>{outputs, k}, 0.5f);
+  const Tensor weight(op == MatmulThreaded ? std::vector<int>{k, outputs}
+                                           : std::vector<int>{outputs, k}, 0.5f);
   owners.assign(outputs, std::thread::id{});
-  const Tensor result = matmul ? MatmulThreaded(x, weight) : LinearThreaded(x, weight);
+  const Tensor result = op(x, weight);
 
   const std::vector<int> shape{1, outputs};
   MINI_LLAMA_ASSERT_EQ(result.shape, shape);
@@ -54,10 +55,16 @@ bool CheckWorkers(const char *name, int outputs, bool matmul) {
 struct WorkerTests {
   WorkerTests() {
     RegistryTest("matmul_output_workers", [] {
-      return CheckWorkers("Matmul", 1, true) && CheckWorkers("Matmul", 4096, true);
+      return CheckWorkers("Matmul", 1, MatmulThreaded) &&
+             CheckWorkers("Matmul", 4096, MatmulThreaded);
     });
     RegistryTest("linear_output_workers", [] {
-      return CheckWorkers("Linear", 1, false) && CheckWorkers("Linear", 4096, false);
+      return CheckWorkers("Linear", 1, LinearThreaded) &&
+             CheckWorkers("Linear", 4096, LinearThreaded);
+    });
+    RegistryTest("linear_threaded_simd_output_workers", [] {
+      return CheckWorkers("LinearThreadedSimd", 1, LinearThreadedSimd) &&
+             CheckWorkers("LinearThreadedSimd", 4096, LinearThreadedSimd);
     });
   }
 } worker_tests;

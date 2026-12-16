@@ -31,14 +31,13 @@ Tensor MatmulDispatch(const Tensor &a, const Tensor &b, MatmulMode mode) {
   switch (mode) {
   case MatmulMode::kNaive:
     return MatmulNaive(a, b);
-  case MatmulMode::kSimd:
-    return MatmulSimd(a, b);
   case MatmulMode::kThreaded:
     return MatmulThreaded(a, b);
+  case MatmulMode::kSimd:
   case MatmulMode::kThreadedSimd:
-    return MatmulThreadedSimd(a, b);
+    return MatmulThreaded(a, b);
   }
-  return MatmulThreadedSimd(a, b);
+  return MatmulThreaded(a, b);
 }
 
 MatmulMode DefaultLinearMode() { return MatmulMode::kThreadedSimd; }

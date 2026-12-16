@@ -1,3 +1,4 @@
+#include "mini-llama/ops_dispatch.h"
 #include "mini-llama/ops_optimized.h"
 #include "test_main.h"
 #include "test_names.h"
@@ -198,6 +199,94 @@ bool ThreadedProjection(const std::vector<int> &shape) {
   }
   return true;
 }
+
+bool SimdBoundaries(Tensor (*linear)(const Tensor &, const Tensor &)) {
+  for (int k : {1, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 31, 32, 33}) {
+    for (int n : {1, 37, 4097}) {
+      Tensor weight({n, k});
+      for (int j = 0; j < n; ++j) {
+        for (int i = 0; i < k; ++i) {
+          weight.data[j * k + i] = ((j * 13 + i * 7) % 101 - 50) / 16.0f;
+        }
+      }
+      for (const std::vector<int> &shape : {std::vector<int>{k}, {1, k}}) {
+        Tensor x(shape);
+        for (int i = 0; i < k; ++i) {
+          x.data[i] = ((i * 5) % 17 - 8) / 8.0f;
+        }
+        const Tensor expected = mini_llama::LinearNaive(x, weight);
+        const Tensor actual = linear(x, weight);
+        if (actual.shape != expected.shape || actual.data != expected.data) {
+          MINI_LLAMA_ASSERT_FAIL("k=" << k << " n=" << n << " rank=" << shape.size());
+        }
+      }
+    }
+  }
+  return true;
+}
+
+bool SimdLongProjection() {
+  using mini_llama::MatmulMode;
+  constexpr int k = 1025;
+  constexpr int n = 37;
+  Tensor x({1, k});
+  Tensor weight({n, k});
+  std::vector<float> expected(n);
+  for (int i = 0; i < k; ++i) {
+    x.data[i] = ((i * 17) % 113 - 56) / 127.0f;
+  }
+  for (int j = 0; j < n; ++j) {
+    double sum = 0;
+    for (int i = 0; i < k; ++i) {
+      float &w = weight.data[j * k + i];
+      w = ((i * (j + 3) + j) % 97 - 48) / 101.0f;
+      sum += static_cast<double>(x.data[i]) * w;
+    }
+    expected[j] = static_cast<float>(sum);
+  }
+  const Tensor simd = mini_llama::LinearDispatch(x, weight, MatmulMode::kSimd);
+  const Tensor threaded = mini_llama::LinearDispatch(x, weight, MatmulMode::kThreadedSimd);
+  MINI_LLAMA_ASSERT_EQ(simd.shape, std::vector<int>({1, n}));
+  MINI_LLAMA_ASSERT_EQ(simd.data.size(), expected.size());
+  MINI_LLAMA_ASSERT_EQ(threaded.shape, simd.shape);
+  MINI_LLAMA_ASSERT_EQ(threaded.data, simd.data);
+  for (int j = 0; j < n; ++j) {
+    MINI_LLAMA_ASSERT_TRUE(std::isfinite(simd.data[j]));
+    MINI_LLAMA_ASSERT_NEAR(simd.data[j], expected[j], 1e-5f * (1 + std::fabs(expected[j])));
+  }
+  return true;
+}
+
+bool MatmulSimdFallback() {
+  using mini_llama::MatmulMode;
+  Tensor a({3, 9});
+  Tensor b({9, 5});
+  for (int i = 0; i < 3 * 9; ++i) {
+    a.data[i] = i - 13;
+  }
+  for (int i = 0; i < 9 * 5; ++i) {
+    b.data[i] = i % 11 - 5;
+  }
+  const Tensor expected = mini_llama::MatmulNaive(a, b);
+  for (auto mode : {MatmulMode::kSimd, MatmulMode::kThreadedSimd}) {
+    const Tensor result = mini_llama::MatmulDispatch(a, b, mode);
+    MINI_LLAMA_ASSERT_TRUE(CheckValues(result, expected.shape, expected.data));
+  }
+  return true;
+}
+
+struct SimdTests {
+  SimdTests() {
+    RegistryTest("linear_simd_boundaries", [] {
+      return SimdBoundaries(mini_llama::LinearSimd);
+    });
+    RegistryTest("linear_threaded_simd_boundaries", [] {
+      return SimdBoundaries(mini_llama::LinearThreadedSimd);
+    });
+    RegistryTest("linear_simd_long_projection", SimdLongProjection);
+    RegistryTest("matmul_simd_fallback", MatmulSimdFallback);
+  }
+} simd_tests;
 
 struct LinearTests {
   LinearTests() {
