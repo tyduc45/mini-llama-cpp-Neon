@@ -1,5 +1,3 @@
-#include "mini-llama/ops_dispatch.h"
-#include "mini-llama/ops_optimized.h"
 #include "test_main.h"
 #include "test_names.h"
 
@@ -39,8 +37,8 @@ bool ThreadedProduct() {
       a.at2(i, 1) = i + 1;
       a.at2(i, 2) = -1;
     }
-    const Tensor expected = mini_llama::MatmulNaive(a, b);
-    const Tensor actual = mini_llama::MatmulThreaded(a, b);
+    const Tensor expected = MatmulNaive(a, b);
+    const Tensor actual = MatmulThreaded(a, b);
     MINI_LLAMA_ASSERT_EQ(actual.shape, expected.shape);
     MINI_LLAMA_ASSERT_EQ(actual.data, expected.data);
   }
@@ -52,7 +50,7 @@ bool ThreadedSquareProduct() {
   a.data = {1, 2, 3, 4};
   Tensor b({2, 2});
   b.data = {0, 1, 1, 0};
-  return CheckValues(mini_llama::MatmulThreaded(a, b), {2, 2}, {2, 1, 4, 3});
+  return CheckValues(MatmulThreaded(a, b), {2, 2}, {2, 1, 4, 3});
 }
 
 bool ThreadedWideProduct() {
@@ -64,8 +62,8 @@ bool ThreadedWideProduct() {
     b.at2(1, j) = 1;
     b.at2(2, j) = j % 7;
   }
-  const Tensor expected = mini_llama::MatmulNaive(a, b);
-  return CheckValues(mini_llama::MatmulThreaded(a, b), expected.shape, expected.data);
+  const Tensor expected = MatmulNaive(a, b);
+  return CheckValues(MatmulThreaded(a, b), expected.shape, expected.data);
 }
 
 bool RectangularProduct() {
@@ -174,7 +172,7 @@ bool CheckProjection(const std::vector<int> &input_shape,
   Tensor weight({2, 3});
   weight.data = {4, 5, 6, -1, 0, 1};
 
-  const Tensor result = mini_llama::Linear(x, weight);
+  const Tensor result = Linear(x, weight);
   const std::vector<float> expected = {32, 2};
   MINI_LLAMA_ASSERT_EQ(result.shape, output_shape);
   MINI_LLAMA_ASSERT_EQ(result.data, expected);
@@ -191,8 +189,8 @@ bool ThreadedProjection(const std::vector<int> &shape) {
       weight.at2(j, 1) = j % 5;
       weight.at2(j, 2) = -1;
     }
-    const Tensor expected = mini_llama::LinearNaive(x, weight);
-    const Tensor actual = mini_llama::LinearThreaded(x, weight);
+    const Tensor expected = LinearNaive(x, weight);
+    const Tensor actual = LinearThreaded(x, weight);
     if (!CheckValues(actual, expected.shape, expected.data)) {
       return false;
     }
@@ -214,7 +212,7 @@ bool SimdBoundaries(Tensor (*linear)(const Tensor &, const Tensor &)) {
         for (int i = 0; i < k; ++i) {
           x.data[i] = ((i * 5) % 17 - 8) / 8.0f;
         }
-        const Tensor expected = mini_llama::LinearNaive(x, weight);
+        const Tensor expected = LinearNaive(x, weight);
         const Tensor actual = linear(x, weight);
         if (actual.shape != expected.shape || actual.data != expected.data) {
           MINI_LLAMA_ASSERT_FAIL("k=" << k << " n=" << n << " rank=" << shape.size());
@@ -226,7 +224,6 @@ bool SimdBoundaries(Tensor (*linear)(const Tensor &, const Tensor &)) {
 }
 
 bool SimdLongProjection() {
-  using mini_llama::MatmulMode;
   constexpr int k = 1025;
   constexpr int n = 37;
   Tensor x({1, k});
@@ -244,8 +241,8 @@ bool SimdLongProjection() {
     }
     expected[j] = static_cast<float>(sum);
   }
-  const Tensor simd = mini_llama::LinearDispatch(x, weight, MatmulMode::kSimd);
-  const Tensor threaded = mini_llama::LinearDispatch(x, weight, MatmulMode::kThreadedSimd);
+  const Tensor simd = LinearDispatch(x, weight, MatmulMode::kSimd);
+  const Tensor threaded = LinearDispatch(x, weight, MatmulMode::kThreadedSimd);
   MINI_LLAMA_ASSERT_EQ(simd.shape, std::vector<int>({1, n}));
   MINI_LLAMA_ASSERT_EQ(simd.data.size(), expected.size());
   MINI_LLAMA_ASSERT_EQ(threaded.shape, simd.shape);
@@ -258,7 +255,6 @@ bool SimdLongProjection() {
 }
 
 bool MatmulSimdFallback() {
-  using mini_llama::MatmulMode;
   Tensor a({3, 9});
   Tensor b({9, 5});
   for (int i = 0; i < 3 * 9; ++i) {
@@ -267,9 +263,9 @@ bool MatmulSimdFallback() {
   for (int i = 0; i < 9 * 5; ++i) {
     b.data[i] = i % 11 - 5;
   }
-  const Tensor expected = mini_llama::MatmulNaive(a, b);
+  const Tensor expected = MatmulNaive(a, b);
   for (auto mode : {MatmulMode::kSimd, MatmulMode::kThreadedSimd}) {
-    const Tensor result = mini_llama::MatmulDispatch(a, b, mode);
+    const Tensor result = MatmulDispatch(a, b, mode);
     MINI_LLAMA_ASSERT_TRUE(CheckValues(result, expected.shape, expected.data));
   }
   return true;
@@ -278,10 +274,10 @@ bool MatmulSimdFallback() {
 struct SimdTests {
   SimdTests() {
     RegistryTest("linear_simd_boundaries", [] {
-      return SimdBoundaries(mini_llama::LinearSimd);
+      return SimdBoundaries(LinearSimd);
     });
     RegistryTest("linear_threaded_simd_boundaries", [] {
-      return SimdBoundaries(mini_llama::LinearThreadedSimd);
+      return SimdBoundaries(LinearThreadedSimd);
     });
     RegistryTest("linear_simd_long_projection", SimdLongProjection);
     RegistryTest("matmul_simd_fallback", MatmulSimdFallback);
@@ -307,7 +303,7 @@ bool CheckRmsNorm(const std::vector<float> &input,
   Tensor weight(shape);
   weight.data = weights;
 
-  const Tensor result = mini_llama::RmsNorm(x, weight, eps);
+  const Tensor result = RmsNorm(x, weight, eps);
   return CheckValues(result, shape, expected);
 }
 
@@ -331,18 +327,18 @@ struct RmsNormTests {
 bool SoftmaxNormalizes() {
   Tensor x({3});
   x.data = {0, std::log(2.0f), std::log(3.0f)};
-  return CheckValues(mini_llama::Softmax(x), {3}, {1.0f / 6, 1.0f / 3, 0.5f});
+  return CheckValues(Softmax(x), {3}, {1.0f / 6, 1.0f / 3, 0.5f});
 }
 
 bool SoftmaxLargeLogits() {
   const Tensor x({2}, 1000.0f);
-  return CheckValues(mini_llama::Softmax(x), {2}, {0.5f, 0.5f});
+  return CheckValues(Softmax(x), {2}, {0.5f, 0.5f});
 }
 
 bool SiluSignedInput() {
   Tensor x({3});
   x.data = {-1, 0, 1};
-  return CheckValues(mini_llama::Silu(x), {3},
+  return CheckValues(Silu(x), {3},
                      {-0.26894142f, 0, 0.73105858f});
 }
 
@@ -351,7 +347,7 @@ bool ElementwiseProduct() {
   a.data = {1.5f, -2, 0, 4};
   Tensor b({2, 2});
   b.data = {2, -3, 5, 0.5f};
-  return CheckValues(mini_llama::ElementwiseMul(a, b), {2, 2}, {3, 6, 0, 2});
+  return CheckValues(ElementwiseMul(a, b), {2, 2}, {3, 6, 0, 2});
 }
 
 bool SwiGluWeightedGate() {
@@ -359,14 +355,14 @@ bool SwiGluWeightedGate() {
   gate.data = {-1, 0, 1};
   Tensor up({3});
   up.data = {2, 3, -2};
-  return CheckValues(mini_llama::SwiGlu(gate, up), {3},
+  return CheckValues(SwiGlu(gate, up), {3},
                      {-0.53788284f, 0, -1.46211716f});
 }
 
 bool ArgMaxFlatIndex() {
   Tensor x({2, 2});
   x.data = {-4, -3, -1, -2};
-  MINI_LLAMA_ASSERT_EQ(mini_llama::ArgMax(x), 2);
+  MINI_LLAMA_ASSERT_EQ(ArgMax(x), 2);
   return true;
 }
 

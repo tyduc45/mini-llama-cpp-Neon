@@ -1,6 +1,5 @@
-#include "mini-llama/ops_optimized.h"
-#include "mini-llama/thread_pool.h"
 #include "test_main.h"
+#include "test_names.h"
 
 #include <iostream>
 #include <map>

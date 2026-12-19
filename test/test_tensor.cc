@@ -1,5 +1,6 @@
 #include "test_main.h"
 #include "test_names.h"
+
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -105,7 +106,7 @@ bool At4Test() {
 bool TensorConstructionContractTest() {
   MINI_LLAMA_ASSERT_THROWS_WITH(Tensor({2, 0}), std::runtime_error,
                                 "dimension at axis 1 must be positive, got 0");
-  MINI_LLAMA_ASSERT_THROWS_WITH(mini_llama::MakeTensor1D(-2),
+  MINI_LLAMA_ASSERT_THROWS_WITH(MakeTensor1D(-2),
                                 std::runtime_error,
                                 "dimension at axis 0 must be positive");
   const int large = std::numeric_limits<int>::max();

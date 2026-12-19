@@ -14,4 +14,10 @@
 - unk: unknown,用户输入中的不在词表中的词汇
 
 
-
+# bpe tokenizer
+- there :先按字符切分 t h e r e
+- 统计所有相邻的 字符， th 1 he 1 er 1 re 1
+- here
+- th 1 he 2 er 2 re 2
+选出出现频率最高的一对相邻 Token ： 选择 he，可是有三个，选择哪一个呢？
+将合并规则记录到规则列表（Merges）？合并规则， 合并规则就是合并相邻的字符为一个词源啊，我难道吧”合并规则就是合并相邻的字符为一个词源“这个字符串写进rule这份std::vector<std::string>?

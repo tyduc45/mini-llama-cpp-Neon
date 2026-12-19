@@ -1,5 +1,5 @@
-#include "../include/mini-llama/thread_pool.h"
 #include "test_main.h"
+#include "test_names.h"
 
 #include <algorithm>
 #include <atomic>
@@ -13,9 +13,6 @@
 #include <vector>
 
 namespace {
-using mini_llama::parallel_for;
-using mini_llama::parallel_for_chunks;
-using mini_llama::ThreadPool;
 using namespace std::chrono_literals;
 
 bool AutoChunkIndices() {

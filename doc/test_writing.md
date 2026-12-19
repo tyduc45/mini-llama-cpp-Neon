@@ -88,15 +88,23 @@ int main() {
 模块测试本质上就是把输入、预期结果和可重复执行的断言注册到项目的测试程序里。
 
 在 WSL 的 VS Code 里执行「C++: 打开或新建模块测试」。
-创建 `test/test_scale.cc` 后，把占位用例替换为真实断言。下面是调用示例。
+在 `test/test_names.h` 中统一包含项目头文件，并引入测试用到的名字。
 
 ```cpp
 #include "mini-llama/scale.h"
+
+using mini_llama::Scale;
+```
+
+在 `test/test_scale.cc` 中包含 `test_names.h`，直接使用 `Scale`。
+
+```cpp
 #include "test_main.h"
+#include "test_names.h"
 
 namespace {
 bool DoublePositiveInput() {
-  MINI_LLAMA_ASSERT_EQ(mini_llama::Scale(3), 2 * 3);
+  MINI_LLAMA_ASSERT_EQ(Scale(3), 2 * 3);
   return true;
 }
 

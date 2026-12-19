@@ -1,5 +1,4 @@
-#include "mini-llama/ops_optimized.h"
-#include "mini-llama/thread_pool.h"
+#include "test_names.h"
 
 #include <algorithm>
 #include <array>
@@ -10,7 +9,6 @@
 #include <string>
 
 namespace {
-using mini_llama::Tensor;
 using Operator = Tensor (*)(const Tensor &, const Tensor &);
 using Clock = std::chrono::steady_clock;
 constexpr int kLinearRounds = 101;
@@ -74,8 +72,8 @@ void Run(int k, int n, bool include_matmul) {
     }
   }
   Compare<kLinearRounds>("Linear", x, weight,
-      std::array{mini_llama::LinearNaive, mini_llama::LinearThreaded,
-                 mini_llama::LinearSimd, mini_llama::LinearThreadedSimd});
+      std::array{LinearNaive, LinearThreaded,
+                 LinearSimd, LinearThreadedSimd});
   if (include_matmul) {
     Tensor b({k, n});
     for (int w = 0; w < k; ++w) {
@@ -84,7 +82,7 @@ void Run(int k, int n, bool include_matmul) {
       }
     }
     Compare<11>("Matmul", x, b,
-                std::array{mini_llama::MatmulNaive, mini_llama::MatmulThreaded});
+                std::array{MatmulNaive, MatmulThreaded});
   }
 }
 } // namespace
@@ -96,7 +94,7 @@ int main(int argc, char **argv) {
     return 2;
   }
   std::cout << std::fixed << std::setprecision(3)
-            << "m=1 workers=" << mini_llama::GetThreadPool().Size()
+            << "m=1 workers=" << GetThreadPool().Size()
             << " median after warm-up" << std::endl;
   Run(3, 2, !linear_only);
   Run(3, 4096, !linear_only);
