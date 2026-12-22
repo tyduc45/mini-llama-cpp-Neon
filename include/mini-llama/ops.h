@@ -1,6 +1,7 @@
 #ifndef INCLUDE_MINI_LLAMA_OPS_H_
 #define INCLUDE_MINI_LLAMA_OPS_H_
 
+#include "model.h"
 #include "tensor.h"
 
 namespace mini_llama {
@@ -31,6 +32,10 @@ Tensor ElementwiseMul(const Tensor &a, const Tensor &b);
 
 // SwiGLU: SwiGlu(gate, up) = Silu(gate) * up
 Tensor SwiGlu(const Tensor &gate, const Tensor &up);
+
+// 原地旋转 Q [n_heads, head_dim] 和 K [n_kv_heads, head_dim]。
+void Rope(Tensor &q, Tensor &k, int pos, float theta,
+          RopeType rope_type = RopeType::kNormal);
 
 // Argmax: return FlatIndex of maximum value
 int ArgMax(const Tensor &x);

@@ -2,7 +2,7 @@
 
 #include <stdexcept>
 #include <string>
-#include <math.h>
+#include <cmath>
 
 #include "../include/mini-llama/ops_dispatch.h"
 
@@ -85,6 +85,47 @@ Tensor ElementwiseMul(const Tensor &a, const Tensor &b) {
 // SwiGLU: SwiGlu(gate, up) = Silu(gate) * up
 Tensor SwiGlu(const Tensor &gate, const Tensor &up) {
   return ElementwiseMul(Silu(gate), up);
+}
+
+void Rope(Tensor &q, Tensor &k, int pos, float theta, RopeType rope_type) {
+  if (pos < 0) {
+    throw std::out_of_range("Rope: negative position");
+  }
+  if (!std::isfinite(theta) || theta <= 0.0f) {
+    throw std::invalid_argument("Rope: theta must be finite and positive");
+  }
+  if (rope_type != RopeType::kNormal && rope_type != RopeType::kNeoX) {
+    throw std::invalid_argument("Rope: unknown rope_type");
+  }
+  if (q.num_dims() != 2 || k.num_dims() != 2 || q.shape[1] != k.shape[1] ||
+      q.shape[1] <= 0 || q.shape[1] % 2 != 0) {
+    throw std::invalid_argument("Rope: Q and K need the same even head_dim");
+  }
+  q.ValidateStorage("Rope Q");
+  k.ValidateStorage("Rope K");
+  if (pos == 0) {
+    return;
+  }
+
+  const int head_dim = q.shape[1];
+  const int half = head_dim / 2;
+  for (int i = 0; i < half; ++i) {
+    // 同一频率在所有 Q、K 头上复用，两种模式只改变配对下标。
+    const int a = rope_type == RopeType::kNormal ? 2 * i : i;
+    const int b = rope_type == RopeType::kNormal ? a + 1 : i + half;
+    const float freq = 1.0f / std::pow(theta, 2.0f * i / head_dim);
+    const float cosine = std::cos(pos * freq);
+    const float sine = std::sin(pos * freq);
+    for (Tensor *heads : {&q, &k}) {
+      for (std::size_t base = 0; base < heads->size(); base += head_dim) {
+        float *head = heads->data.data() + base;
+        const float x = head[a];
+        const float y = head[b];
+        head[a] = x * cosine - y * sine;
+        head[b] = x * sine + y * cosine;
+      }
+    }
+  }
 }
 
 // Argmax: return FlatIndex of maximum value

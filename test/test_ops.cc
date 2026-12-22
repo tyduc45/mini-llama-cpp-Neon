@@ -366,6 +366,50 @@ bool ArgMaxFlatIndex() {
   return true;
 }
 
+bool RopeLayouts() {
+  using mini_llama::Rope;
+  using mini_llama::RopeType;
+  Tensor q({2, 4});
+  Tensor k({1, 4});
+  q.data = {1, 0, 0, 0, 0, 1, 0, 0};
+  k.data = {0, 0, 1, 0};
+  Tensor q_neox = q;
+  Tensor k_neox = k;
+  Rope(q, k, 0, 16.0f);
+  MINI_LLAMA_ASSERT_EQ(q.data, q_neox.data);
+  MINI_LLAMA_ASSERT_EQ(k.data, k_neox.data);
+
+  // 两个旋转角分别为 2 和 2 / sqrt(16) = 0.5。
+  const float c = std::cos(2.0f), s = std::sin(2.0f);
+  const float c2 = std::cos(0.5f), s2 = std::sin(0.5f);
+  Rope(q, k, 2, 16.0f);
+  Rope(q_neox, k_neox, 2, 16.0f, RopeType::kNeoX);
+  return CheckValues(q, {2, 4}, {c, s, 0, 0, -s, c, 0, 0}) &&
+         CheckValues(k, {1, 4}, {0, 0, c2, s2}) &&
+         CheckValues(q_neox, {2, 4}, {c, 0, s, 0, 0, c2, 0, s2}) &&
+         CheckValues(k_neox, {1, 4}, {-s, 0, c, 0});
+}
+
+bool RopeInvalidInputs() {
+  using mini_llama::Rope;
+  Tensor q({2, 4}, 1.0f);
+  Tensor k({1, 4});
+  Tensor odd_q({2, 3}), odd_k({1, 3});
+  MINI_LLAMA_ASSERT_THROWS_WITH(Rope(odd_q, odd_k, 1, 16.0f),
+                                std::invalid_argument, "head_dim");
+  MINI_LLAMA_ASSERT_THROWS_WITH(Rope(q, odd_k, 1, 16.0f),
+                                std::invalid_argument, "head_dim");
+  MINI_LLAMA_ASSERT_THROWS_WITH(Rope(q, k, -1, 16.0f), std::out_of_range,
+                                "position");
+  MINI_LLAMA_ASSERT_THROWS_WITH(Rope(q, k, 1, 0.0f), std::invalid_argument,
+                                "theta");
+  k.data.pop_back();
+  MINI_LLAMA_ASSERT_THROWS_WITH(Rope(q, k, 1, 16.0f), std::runtime_error,
+                                "storage");
+  MINI_LLAMA_ASSERT_EQ(q.data, std::vector<float>(8, 1.0f));
+  return true;
+}
+
 struct RemainingOpTests {
   RemainingOpTests() {
     RegistryTest("softmax_normalizes", SoftmaxNormalizes);
@@ -373,6 +417,8 @@ struct RemainingOpTests {
     RegistryTest("silu_signed_input", SiluSignedInput);
     RegistryTest("elementwise_product", ElementwiseProduct);
     RegistryTest("swiglu_weighted_gate", SwiGluWeightedGate);
+    RegistryTest("rope_layouts", RopeLayouts);
+    RegistryTest("rope_invalid_inputs", RopeInvalidInputs);
     RegistryTest("argmax_flat_index", ArgMaxFlatIndex);
   }
 } remaining_op_tests;

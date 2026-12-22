@@ -35,7 +35,7 @@ head 0               head 1             head 31
 14. 每次推理会产生当前 Layer、当前 Token 的全部 Head 的 K、V。
 15. 为了让这些数据连续写入，交换 pos 和 head 的维度顺序。
     keys[layer][pos][head][dim]
-16. 最终得到源码的设计。
+16. 最终得到设计：
 keys   = MakeTensor4D(n_layers, max_seq_len, n_kv_heads, head_dim);
 values = MakeTensor4D(n_layers, max_seq_len, n_kv_heads, head_dim);
 
