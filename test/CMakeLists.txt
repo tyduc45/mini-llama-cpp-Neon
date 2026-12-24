@@ -16,6 +16,8 @@ list(REMOVE_ITEM test_sources "${CMAKE_CURRENT_SOURCE_DIR}/test_main.cc")
 set(extra_sources_ops ops_dispatch.cc ops.optimized.cc tensor.cc thread_pool.cc)
 set(extra_sources_kv_cache tensor.cc)
 set(extra_sources_forward kv_cache.cc ops.cc ${extra_sources_ops})
+set(extra_sources_sampler ops.cc ${extra_sources_ops})
+set(extra_sources_generate forward.cc sampler.cc tokenizer.cc ${extra_sources_forward})
 set(pool_isolated capacity destructor stop reject drain wakeup exception producers)
 
 foreach(source IN LISTS test_sources)

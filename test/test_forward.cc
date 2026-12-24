@@ -8,9 +8,12 @@
 namespace {
 
 using mini_llama::AttentionForward;
+using mini_llama::ForwardBatch;
 using mini_llama::ForwardLayer;
+using mini_llama::ForwardToken;
 using mini_llama::KVCache;
 using mini_llama::LayerWeights;
+using mini_llama::MiniLlamaModel;
 using mini_llama::ModelConfig;
 using mini_llama::RopeType;
 using mini_llama::Tensor;
@@ -201,6 +204,55 @@ bool LayerRejectsInvalidWeights() {
   return true;
 }
 
+MiniLlamaModel TinyModel() {
+  MiniLlamaModel model;
+  model.config = TinyConfig();
+  model.config.vocab_size = 6;
+  model.token_embedding = Sample({6, 4}, 11);
+  model.layers = {TinyWeights(false), TinyWeights(true)};
+  model.final_norm = Sample({4}, 12);
+  model.lm_head = Sample({6, 4}, 13);
+  return model;
+}
+
+bool LogitsMatchReference() {
+  const auto model = TinyModel();
+  KVCache cache(2, 4, 1, 4);
+  const Tensor prompt = ForwardBatch(model, {2, 1, 5}, 0, cache);
+  const Tensor next = ForwardToken(model, 2, 3, cache);
+
+  // ref 用相同的两层权重处理提示词，再把贪心选中的 token 2 送回位置 3。
+  const float prefill[] = {-0.25728256f, -0.21582213f, 0.32232136f,
+                           0.27108419f, 0.16924849f, -0.25728256f};
+  const float decode[] = {-0.20585290f, -0.24668267f, 0.25931656f,
+                          0.26634032f, 0.22078940f, -0.20585290f};
+  MINI_LLAMA_ASSERT_EQ(prompt.shape, std::vector<int>({6}));
+  MINI_LLAMA_ASSERT_EQ(next.shape, prompt.shape);
+  for (int i = 0; i < model.config.vocab_size; ++i) {
+    MINI_LLAMA_ASSERT_TRUE(std::isfinite(prompt.data[i]));
+    MINI_LLAMA_ASSERT_TRUE(std::isfinite(next.data[i]));
+    MINI_LLAMA_ASSERT_NEAR(prompt.data[i], prefill[i], 2e-6f);
+    MINI_LLAMA_ASSERT_NEAR(next.data[i], decode[i], 2e-6f);
+  }
+  return true;
+}
+
+bool InvalidTokenInputs() {
+  auto model = TinyModel();
+  KVCache cache(2, 4, 1, 4);
+  MINI_LLAMA_ASSERT_THROWS_WITH(ForwardBatch(model, {}, 0, cache),
+                                std::invalid_argument, "empty");
+  MINI_LLAMA_ASSERT_THROWS_WITH(ForwardToken(model, 6, 0, cache),
+                                std::out_of_range, "token id");
+  MINI_LLAMA_ASSERT_THROWS_WITH(ForwardToken(model, 0, -1, cache),
+                                std::out_of_range, "position");
+  model.lm_head.data.pop_back();
+  MINI_LLAMA_ASSERT_THROWS_WITH(ForwardToken(model, 0, 0, cache),
+                                std::runtime_error, "storage");
+  MINI_LLAMA_ASSERT_EQ(cache.keys.data, std::vector<float>(32, 0.0f));
+  return true;
+}
+
 struct ForwardTestRegistrar {
   ForwardTestRegistrar() {
     RegistryTest("attention_first_token_mha", FirstTokenMha);
@@ -210,6 +262,8 @@ struct ForwardTestRegistrar {
     RegistryTest("forward_layer_matches_reference", LayerMatchesReference);
     RegistryTest("forward_layer_residuals", LayerResiduals);
     RegistryTest("forward_layer_invalid_weights", LayerRejectsInvalidWeights);
+    RegistryTest("forward_logits_match_reference", LogitsMatchReference);
+    RegistryTest("forward_invalid_token_inputs", InvalidTokenInputs);
   }
 } forward_test_registrar;
 

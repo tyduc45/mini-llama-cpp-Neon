@@ -1,6 +1,8 @@
 #ifndef INCLUDE_MINI_LLAMA_FORWARD_H_
 #define INCLUDE_MINI_LLAMA_FORWARD_H_
 
+#include <vector>
+
 #include "kv_cache.h"
 #include "model.h"
 
@@ -16,6 +18,14 @@ Tensor AttentionForward(const Tensor &q, const Tensor &k, const Tensor &v,
 Tensor ForwardLayer(const Tensor &x, const LayerWeights &weights,
                     const ModelConfig &config, int pos, int layer,
                     KVCache &kv_cache);
+
+// 处理位置 pos 的 token，返回下一个 token 的词表分数 [vocab_size]。
+Tensor ForwardToken(const MiniLlamaModel &model, int token, int pos,
+                    KVCache &kv_cache);
+
+// 从 start_pos 起连续写入 KV，只返回最后一个位置的词表分数。
+Tensor ForwardBatch(const MiniLlamaModel &model, const std::vector<int> &tokens,
+                    int start_pos, KVCache &kv_cache);
 
 } // namespace mini_llama
 

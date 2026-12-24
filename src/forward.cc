@@ -67,18 +67,19 @@ void RequireShape(const Tensor &t, std::initializer_list<int> expected,
                   const char *name) {
   if (!std::equal(t.shape.begin(), t.shape.end(), expected.begin(),
                   expected.end())) {
-    throw std::invalid_argument(std::string("ForwardLayer: bad shape for ") +
-                                name);
+    throw std::invalid_argument(std::string("forward: bad shape for ") + name);
   }
   t.ValidateStorage(name);
 }
 
-void ValidateLayer(const Tensor &x, const LayerWeights &w, const ModelConfig &c) {
+void ValidateLayer(const Tensor &x, const LayerWeights &w,
+                   const ModelConfig &c) {
   if (c.dim <= 0 || c.hidden_dim <= 0 || c.head_dim <= 0 ||
       c.head_dim % 2 != 0 || c.n_heads <= 0 || c.n_kv_heads <= 0 ||
       c.n_heads % c.n_kv_heads != 0 ||
       c.n_heads > std::numeric_limits<int>::max() / c.head_dim) {
-    throw std::invalid_argument("ForwardLayer: invalid dimensions or head counts");
+    throw std::invalid_argument(
+        "ForwardLayer: invalid dimensions or head counts");
   }
   if (!std::isfinite(c.rms_norm_eps) || c.rms_norm_eps < 0.0f) {
     throw std::invalid_argument("ForwardLayer: invalid rms_norm_eps");
@@ -133,21 +134,69 @@ Tensor ForwardLayer(const Tensor &x, const LayerWeights &w,
   }
   ValidateLayer(x, w, c);
 
+  // attention projection calculate q k v
   const Tensor h = RmsNorm(x, w.attention_norm, c.rms_norm_eps);
   Tensor q = ProjectHeads(h, w.wq, w.bq, c.n_heads, c.head_dim);
   Tensor k = ProjectHeads(h, w.wk, w.bk, c.n_kv_heads, c.head_dim);
   const Tensor v = ProjectHeads(h, w.wv, w.bv, c.n_kv_heads, c.head_dim);
   Rope(q, k, pos, c.rope_theta, c.rope_type);
 
+  // attention calculation
   Tensor attn = AttentionForward(q, k, v, pos, layer, kv_cache);
   attn.shape = {c.n_heads * c.head_dim};
   Tensor x_attn = Linear(attn, w.wo);
   AddInPlace(x_attn, x);
 
+  // nural network calculation
   const Tensor h2 = RmsNorm(x_attn, w.ffn_norm, c.rms_norm_eps);
   Tensor out = FfnForward(h2, w);
   AddInPlace(out, x_attn);
   return out;
+}
+
+Tensor ForwardToken(const MiniLlamaModel &model, int token, int pos,
+                    KVCache &kv_cache) {
+  const ModelConfig &c = model.config;
+  if (token < 0 || token >= c.vocab_size) {
+    throw std::out_of_range("ForwardToken: token id out of range");
+  }
+  if (pos < 0 || pos >= c.max_seq_len) {
+    throw std::out_of_range("ForwardToken: position out of range");
+  }
+  if (c.n_layers <= 0 ||
+      model.layers.size() != static_cast<std::size_t>(c.n_layers)) {
+    throw std::invalid_argument("ForwardToken: invalid layer count");
+  }
+  RequireShape(model.token_embedding, {c.vocab_size, c.dim}, "token_embedding");
+  RequireShape(model.final_norm, {c.dim}, "final_norm");
+  RequireShape(model.lm_head, {c.vocab_size, c.dim}, "lm_head");
+
+  Tensor x({c.dim});
+  const auto offset = static_cast<std::size_t>(token) * c.dim;
+  std::copy_n(model.token_embedding.data.data() + offset, c.dim, x.data.begin());
+  for (int layer = 0; layer < c.n_layers; ++layer) {
+    x = ForwardLayer(x, model.layers[layer], c, pos, layer, kv_cache);
+  }
+  return Linear(RmsNorm(x, model.final_norm, c.rms_norm_eps), model.lm_head);
+}
+
+Tensor ForwardBatch(const MiniLlamaModel &model, const std::vector<int> &tokens,
+                    int start_pos, KVCache &kv_cache) {
+  if (tokens.empty()) {
+    throw std::invalid_argument("ForwardBatch: empty batch");
+  }
+  const int limit = model.config.max_seq_len;
+  if (start_pos < 0 || start_pos >= limit ||
+      tokens.size() > static_cast<std::size_t>(limit - start_pos)) {
+    throw std::out_of_range("ForwardBatch: positions exceed context window");
+  }
+
+  Tensor logits;
+  int pos = start_pos;
+  for (int token : tokens) {
+    logits = ForwardToken(model, token, pos++, kv_cache);
+  }
+  return logits;
 }
 
 } // namespace mini_llama

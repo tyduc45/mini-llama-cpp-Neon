@@ -1,6 +1,8 @@
 #ifndef INCLUDE_MINI_LLAMA_MODEL_H_
 #define INCLUDE_MINI_LLAMA_MODEL_H_
 
+#include <vector>
+
 #include "tensor.h"
 
 namespace mini_llama {
@@ -38,6 +40,14 @@ struct LayerWeights {
   Tensor w_gate;         // [hidden_dim, dim]
   Tensor w_up;           // [hidden_dim, dim]
   Tensor w_down;         // [dim, hidden_dim]
+};
+
+struct MiniLlamaModel {
+  ModelConfig config;
+  Tensor token_embedding;           // [vocab_size, dim]
+  std::vector<LayerWeights> layers; // [n_layers]
+  Tensor final_norm;                // [dim]
+  Tensor lm_head;                   // [vocab_size, dim]
 };
 
 } // namespace mini_llama
