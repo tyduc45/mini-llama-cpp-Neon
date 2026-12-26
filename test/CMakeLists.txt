@@ -18,6 +18,8 @@ set(extra_sources_kv_cache tensor.cc)
 set(extra_sources_forward kv_cache.cc ops.cc ${extra_sources_ops})
 set(extra_sources_sampler ops.cc ${extra_sources_ops})
 set(extra_sources_generate forward.cc sampler.cc tokenizer.cc ${extra_sources_forward})
+set(extra_sources_chat radix_tree.cc prompt_builder.cc tokenizer.cc)
+set(extra_sources_prompt_builder chat_template_gguf.cc)
 set(pool_isolated capacity destructor stop reject drain wakeup exception producers)
 
 foreach(source IN LISTS test_sources)
