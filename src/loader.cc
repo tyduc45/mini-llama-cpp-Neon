@@ -1,5 +1,5 @@
-#include "mini-llama/loader.h"
-#include "mini-llama/json.hpp"
+#include "../include/mini-llama/loader.h"
+#include "../include/mini-llama/json.hpp"
 
 #include <algorithm>
 #include <iostream>

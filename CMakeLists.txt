@@ -19,6 +19,9 @@ find_package(Threads REQUIRED)
 target_link_libraries(${PROJECT_NAME} PUBLIC Threads::Threads)
 target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_17)
 
+add_executable(gguf_inspector src/tools/gguf_inspector.cc)
+target_link_libraries(gguf_inspector PRIVATE ${PROJECT_NAME})
+
 option(BUILD_TESTING "Build the tests" OFF)
 include(CTest)
 

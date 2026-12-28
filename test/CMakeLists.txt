@@ -19,7 +19,8 @@ set(extra_sources_forward kv_cache.cc ops.cc ${extra_sources_ops})
 set(extra_sources_sampler ops.cc ${extra_sources_ops})
 set(extra_sources_generate forward.cc sampler.cc tokenizer.cc ${extra_sources_forward})
 set(extra_sources_chat radix_tree.cc prompt_builder.cc tokenizer.cc)
-set(extra_sources_prompt_builder chat_template_gguf.cc)
+set(extra_sources_gguf binary_read.cc gguf_mmap.cc gguf_read.cc ggml_layout.cc)
+set(extra_sources_prompt_builder chat_template_gguf.cc gguf.cc ${extra_sources_gguf})
 set(pool_isolated capacity destructor stop reject drain wakeup exception producers)
 
 foreach(source IN LISTS test_sources)
@@ -74,6 +75,12 @@ foreach(source IN LISTS test_sources)
     target_sources(mini_llama_tests PRIVATE $<TARGET_OBJECTS:${stem}_cases>)
     add_dependencies(mini_llama_tests ${module}_tests)
 endforeach()
+
+if(TEST gguf_tests)
+    set_property(TEST gguf_tests APPEND PROPERTY LABELS
+        "source:gguf_mmap" "source:gguf_read" "source:binary_read"
+        "source:ggml_layout" "source:quantized_block")
+endif()
 
 # Multiple translation units implement the same public operators.
 if(TEST ops_tests)

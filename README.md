@@ -13,6 +13,18 @@ cmake -S . -B ./build
 cmake --build build -j4 
 ```
 
+# Inspect a GGUF file
+
+```bash
+cmake --build build --target gguf_inspector -j4
+./build/gguf_inspector models/tiny/model.gguf
+./build/gguf_inspector --tensors /path/to/model.gguf
+```
+
+The inspector prints the file summary, all metadata keys and the first six tensors.
+Arrays show their element type and count. Use --tensors to list every tensor.
+Dimensions follow GGUF order. Tensor offsets are in bytes from the start of the data section.
+
 # inference
 ```bash
 ./build/mini-llama generate --config models/tiny/model.json --model models/tiny/model.bin -p "hello" -n 16
