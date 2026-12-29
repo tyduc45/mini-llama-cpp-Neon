@@ -2,7 +2,6 @@
 
 #include <cmath>
 #include <stdexcept>
-#include <string>
 
 #include "../include/mini-llama/ops_dispatch.h"
 #include "../include/mini-llama/validation.h"
