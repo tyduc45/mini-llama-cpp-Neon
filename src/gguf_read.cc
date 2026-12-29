@@ -7,15 +7,17 @@ namespace {
 
 uint32_t ReadMagic(GgufReadContext &context) {
   const auto magic = Read<uint32_t>(context);
-  if (magic != 0x46554747)
+  if (magic != 0x46554747) {
     throw std::runtime_error("invalid GGUF magic");
+  }
   return magic;
 }
 
 uint32_t ReadVersion(GgufReadContext &context) {
   const auto version = Read<uint32_t>(context);
-  if (version != 2 && version != 3)
+  if (version != 2 && version != 3) {
     throw std::runtime_error("unsupported GGUF version");
+  }
   return version;
 }
 
@@ -27,8 +29,9 @@ GgufString ReadString(GgufReadContext &context) {
 
 bool ReadBool(GgufReadContext &context) {
   const auto value = Read<uint8_t>(context);
-  if (value > 1)
+  if (value > 1) {
     throw std::runtime_error("invalid GGUF bool");
+  }
   return value != 0;
 }
 
@@ -68,42 +71,48 @@ void SkipArrayElements(GgufReadContext &context, GgufValueType type,
     Take(context, count * MinElementBytes(type));
     return;
   }
-  for (uint64_t i = 0; i < count; ++i)
+  for (uint64_t i = 0; i < count; ++i) {
     ReadValue(type, context, depth);
+  }
 }
 
 GgufArray ReadArray(GgufReadContext &context, unsigned depth) {
-  if (depth >= 16)
+  if (depth >= 16) {
     throw std::runtime_error("GGUF array nesting too deep");
+  }
   const auto type = Read<GgufValueType>(context);
   const auto count = Read<uint64_t>(context);
-  if (count > context.Remaining() / MinElementBytes(type))
+  if (count > context.Remaining() / MinElementBytes(type)) {
     throw std::runtime_error("invalid GGUF array length");
-
+  }
   GgufArray array{static_cast<uint32_t>(type), {}};
   if (context.skip_arrays) {
     SkipArrayElements(context, type, count, depth + 1);
     return array;
   }
-  for (uint64_t i = 0; i < count; ++i)
+  for (uint64_t i = 0; i < count; ++i) {
     array.elements.push_back(ReadValue(type, context, depth + 1));
+  }
   return array;
 }
 
 GgufString ReadKey(GgufReadContext &context, uint64_t max_length,
                    const char *error) {
   const auto key = ReadString(context);
-  if (key.len == 0 || key.len > max_length)
+  if (key.len == 0 || key.len > max_length) {
     throw std::runtime_error(error);
+  }
   return key;
 }
 
 std::vector<uint64_t> ReadDimensions(GgufReadContext &context, uint32_t rank) {
-  if (rank == 0 || rank > 4)
+  if (rank == 0 || rank > 4) {
     throw std::runtime_error("invalid GGUF tensor rank");
+  }
   std::vector<uint64_t> dimensions(rank);
-  for (auto &dim : dimensions)
+  for (auto &dim : dimensions) {
     dim = Read<uint64_t>(context);
+  }
   return dimensions;
 }
 
