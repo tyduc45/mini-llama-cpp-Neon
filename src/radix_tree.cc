@@ -1,7 +1,7 @@
 // Copyright (c) 2026 yus3nable
 // SPDX-License-Identifier: MIT
 
-#include "mini-llama/radix_tree.h"
+#include "../include/mini-llama/radix_tree.h"
 
 #include <utility>
 
@@ -9,8 +9,8 @@ namespace mini_llama {
 
 RadixTree::RadixTree() = default;
 RadixTree::~RadixTree() = default;
-RadixTree::RadixTree(RadixTree &&) noexcept = default;
-RadixTree &RadixTree::operator=(RadixTree &&) noexcept = default;
+RadixTree::RadixTree(RadixTree&&) noexcept = default;
+RadixTree& RadixTree::operator=(RadixTree&&) noexcept = default;
 
 void RadixTree::Clear() {
   root_.children.clear();
@@ -23,9 +23,9 @@ bool RadixTree::empty() const { return terminal_count_ == 0; }
 
 std::size_t RadixTree::size() const { return terminal_count_; }
 
-std::size_t RadixTree::CommonPrefixLength(const std::vector<int> &a,
+std::size_t RadixTree::CommonPrefixLength(const std::vector<int>& a,
                                           std::size_t a_offset,
-                                          const std::vector<int> &b) {
+                                          const std::vector<int>& b) {
   std::size_t i = 0;
   while (a_offset + i < a.size() && i < b.size() && a[a_offset + i] == b[i]) {
     ++i;
@@ -33,7 +33,7 @@ std::size_t RadixTree::CommonPrefixLength(const std::vector<int> &a,
   return i;
 }
 
-void RadixTree::Insert(const std::vector<int> &tokens) {
+void RadixTree::Insert(const std::vector<int>& tokens) {
   if (tokens.empty()) {
     if (!root_.terminal) {
       root_.terminal = true;
@@ -44,7 +44,7 @@ void RadixTree::Insert(const std::vector<int> &tokens) {
   InsertInto(&root_, tokens);
 }
 
-void RadixTree::InsertInto(Node *parent, std::vector<int> suffix) {
+void RadixTree::InsertInto(Node* parent, std::vector<int> suffix) {
   auto child_it = parent->children.find(suffix[0]);
   if (child_it == parent->children.end()) {
     auto child = std::make_unique<Node>();
@@ -56,7 +56,7 @@ void RadixTree::InsertInto(Node *parent, std::vector<int> suffix) {
     return;
   }
 
-  std::unique_ptr<Node> &child = child_it->second;
+  std::unique_ptr<Node>& child = child_it->second;
   std::size_t common = CommonPrefixLength(suffix, 0, child->key);
   if (common == child->key.size()) {
     if (common == suffix.size()) {
@@ -98,12 +98,12 @@ void RadixTree::InsertInto(Node *parent, std::vector<int> suffix) {
   child_it->second = std::move(split);
 }
 
-std::size_t RadixTree::LongestPrefix(const std::vector<int> &tokens) const {
+std::size_t RadixTree::LongestPrefix(const std::vector<int>& tokens) const {
   if (tokens.empty()) {
     return 0;
   }
 
-  const Node *node = &root_;
+  const Node* node = &root_;
   std::size_t pos = 0;
   while (pos < tokens.size()) {
     auto child_it = node->children.find(tokens[pos]);
@@ -111,7 +111,7 @@ std::size_t RadixTree::LongestPrefix(const std::vector<int> &tokens) const {
       return pos;
     }
 
-    const Node *child = child_it->second.get();
+    const Node* child = child_it->second.get();
     std::size_t common = CommonPrefixLength(tokens, pos, child->key);
     pos += common;
     if (common < child->key.size()) {
@@ -122,4 +122,4 @@ std::size_t RadixTree::LongestPrefix(const std::vector<int> &tokens) const {
   return pos;
 }
 
-} // namespace mini_llama
+}  // namespace mini_llama

@@ -15,6 +15,7 @@ using mini_llama::KVCache;
 using mini_llama::LayerWeights;
 using mini_llama::MiniLlamaModel;
 using mini_llama::ModelConfig;
+using mini_llama::QuantizedTensor;
 using mini_llama::RopeType;
 using mini_llama::Tensor;
 
@@ -125,19 +126,19 @@ Tensor Sample(const std::vector<int> &shape, int seed) {
 
 LayerWeights TinyWeights(bool bias) {
   LayerWeights w;
-  w.attention_norm = Tensor({4}, 1.0f);
-  w.wq = Sample({8, 4}, 1);
-  w.wk = Sample({4, 4}, 2);
-  w.wv = Sample({4, 4}, 3);
-  w.wo = Sample({4, 8}, 4);
-  w.ffn_norm = Tensor({4}, 0.75f);
-  w.w_gate = Sample({5, 4}, 5);
-  w.w_up = Sample({5, 4}, 6);
-  w.w_down = Sample({4, 5}, 7);
+  w.attention_norm = QuantizedTensor{Tensor({4}, 1.0f)};
+  w.wq = QuantizedTensor{Sample({8, 4}, 1)};
+  w.wk = QuantizedTensor{Sample({4, 4}, 2)};
+  w.wv = QuantizedTensor{Sample({4, 4}, 3)};
+  w.wo = QuantizedTensor{Sample({4, 8}, 4)};
+  w.ffn_norm = QuantizedTensor{Tensor({4}, 0.75f)};
+  w.w_gate = QuantizedTensor{Sample({5, 4}, 5)};
+  w.w_up = QuantizedTensor{Sample({5, 4}, 6)};
+  w.w_down = QuantizedTensor{Sample({4, 5}, 7)};
   if (bias) {
-    w.bq = Sample({8}, 8);
-    w.bk = Sample({4}, 9);
-    w.bv = Sample({4}, 10);
+    w.bq = QuantizedTensor{Sample({8}, 8)};
+    w.bk = QuantizedTensor{Sample({4}, 9)};
+    w.bv = QuantizedTensor{Sample({4}, 10)};
   }
   return w;
 }
@@ -176,8 +177,8 @@ bool LayerResiduals() {
   LayerWeights w = TinyWeights(false);
   KVCache cache(1, 1, 1, 4);
   const Tensor x = Sample({4}, 11);
-  w.wo = Tensor({4, 8});
-  w.w_down = Tensor({4, 5});
+  w.wo = QuantizedTensor{Tensor({4, 8})};
+  w.w_down = QuantizedTensor{Tensor({4, 5})};
   const Tensor out = ForwardLayer(x, w, c, 0, 0, cache);
   MINI_LLAMA_ASSERT_EQ(out.data, x.data);
   return true;
@@ -188,15 +189,15 @@ bool LayerRejectsInvalidWeights() {
   LayerWeights w = TinyWeights(false);
   KVCache cache(1, 1, 1, 4);
   const Tensor x = Sample({4}, 11);
-  w.bk = Tensor({8});
+  w.bk = QuantizedTensor{Tensor({8})};
   MINI_LLAMA_ASSERT_THROWS_WITH(ForwardLayer(x, w, c, 0, 0, cache),
                                 std::invalid_argument, "bias");
-  w.bk = Tensor();
-  w.w_down = Tensor({5, 4});
+  w.bk = QuantizedTensor{};
+  w.w_down = QuantizedTensor{Tensor({5, 4})};
   MINI_LLAMA_ASSERT_THROWS_WITH(ForwardLayer(x, w, c, 0, 0, cache),
                                 std::invalid_argument, "w_down");
-  w.w_down = Tensor({4, 5});
-  w.wq.data.pop_back();
+  w.w_down = QuantizedTensor{Tensor({4, 5})};
+  w.wq.OwnedTensor().data.pop_back();
   MINI_LLAMA_ASSERT_THROWS_WITH(ForwardLayer(x, w, c, 0, 0, cache),
                                 std::runtime_error, "storage");
   MINI_LLAMA_ASSERT_EQ(cache.keys.data, std::vector<float>(4, 0.0f));
@@ -208,10 +209,10 @@ MiniLlamaModel TinyModel() {
   MiniLlamaModel model;
   model.config = TinyConfig();
   model.config.vocab_size = 6;
-  model.token_embedding = Sample({6, 4}, 11);
+  model.token_embedding = QuantizedTensor{Sample({6, 4}, 11)};
   model.layers = {TinyWeights(false), TinyWeights(true)};
-  model.final_norm = Sample({4}, 12);
-  model.lm_head = Sample({6, 4}, 13);
+  model.final_norm = QuantizedTensor{Sample({4}, 12)};
+  model.lm_head = QuantizedTensor{Sample({6, 4}, 13)};
   return model;
 }
 
@@ -246,7 +247,7 @@ bool InvalidTokenInputs() {
                                 std::out_of_range, "token id");
   MINI_LLAMA_ASSERT_THROWS_WITH(ForwardToken(model, 0, -1, cache),
                                 std::out_of_range, "position");
-  model.lm_head.data.pop_back();
+  model.lm_head.OwnedTensor().data.pop_back();
   MINI_LLAMA_ASSERT_THROWS_WITH(ForwardToken(model, 0, 0, cache),
                                 std::runtime_error, "storage");
   MINI_LLAMA_ASSERT_EQ(cache.keys.data, std::vector<float>(32, 0.0f));

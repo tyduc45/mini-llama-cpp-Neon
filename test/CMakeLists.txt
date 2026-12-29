@@ -15,11 +15,14 @@ list(REMOVE_ITEM test_sources "${CMAKE_CURRENT_SOURCE_DIR}/test_main.cc")
 # One test source per module. The plugin appends cases to test_<module>.cc.
 set(extra_sources_ops ops_dispatch.cc ops.optimized.cc tensor.cc thread_pool.cc)
 set(extra_sources_kv_cache tensor.cc)
-set(extra_sources_forward kv_cache.cc ops.cc ${extra_sources_ops})
+set(extra_sources_quantization ggml_layout.cc)
+set(extra_sources_quantized_tensor quantization.cc ggml_layout.cc tensor.cc)
+set(extra_sources_forward kv_cache.cc quantized_tensor.cc quantization.cc ggml_layout.cc ops.cc ${extra_sources_ops})
 set(extra_sources_sampler ops.cc ${extra_sources_ops})
 set(extra_sources_generate forward.cc sampler.cc tokenizer.cc ${extra_sources_forward})
 set(extra_sources_chat radix_tree.cc prompt_builder.cc tokenizer.cc)
 set(extra_sources_gguf binary_read.cc gguf_mmap.cc gguf_read.cc ggml_layout.cc)
+set(extra_sources_gguf_loader cpu_model.cc gguf.cc quantized_tensor.cc quantization.cc tensor.cc ${extra_sources_gguf})
 set(extra_sources_prompt_builder chat_template_gguf.cc gguf.cc ${extra_sources_gguf})
 set(pool_isolated capacity destructor stop reject drain wakeup exception producers)
 
@@ -100,3 +103,10 @@ set_tests_properties(ops_workers PROPERTIES LABELS "module:ops;target:ops_worker
 # Measure the normal library without worker instrumentation or a timing assertion.
 add_executable(ops_bench EXCLUDE_FROM_ALL ops_bench.cc)
 target_link_libraries(ops_bench PRIVATE test_config ${PROJECT_NAME})
+
+# Full byte comparison on a local model supplied at runtime.
+add_executable(verify_gguf_weights EXCLUDE_FROM_ALL verify_gguf_weights.cc)
+target_link_libraries(verify_gguf_weights PRIVATE test_config ${PROJECT_NAME})
+
+add_executable(verify_qwen2_forward EXCLUDE_FROM_ALL verify_qwen2_forward.cc)
+target_link_libraries(verify_qwen2_forward PRIVATE test_config ${PROJECT_NAME})

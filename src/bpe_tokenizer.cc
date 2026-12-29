@@ -1,4 +1,3 @@
-#include "../include/mini-llama/tokenizer.h"
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
@@ -7,10 +6,11 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
-#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
+
+#include "../include/mini-llama/tokenizer.h"
 
 namespace mini_llama {
 
@@ -39,7 +39,7 @@ static std::string CodepointToUtf8(char32_t cp) {
 }
 
 // Extract next UTF-8 codepoint as a string; return empty if invalid
-static std::string NextUtf8Codepoint(const std::string &s, size_t &pos) {
+static std::string NextUtf8Codepoint(const std::string& s, size_t& pos) {
   if (pos >= s.size()) {
     return "";
   }
@@ -71,7 +71,7 @@ static std::string NextUtf8Codepoint(const std::string &s, size_t &pos) {
 // Simple JSON number parser helper
 // ---------------------------------------------------------------------------
 
-static bool ParseJsonInt(const std::string &s, size_t &pos, int &out) {
+static bool ParseJsonInt(const std::string& s, size_t& pos, int& out) {
   while (pos < s.size() && std::isspace(static_cast<unsigned char>(s[pos]))) {
     ++pos;
   }
@@ -96,60 +96,60 @@ static bool ParseJsonInt(const std::string &s, size_t &pos, int &out) {
   }
 }
 
-static bool ParseJsonString(const std::string &s, size_t &pos,
-                            std::string &out) {
+static bool ParseJsonString(const std::string& s, size_t& pos,
+                            std::string& out) {
   while (pos < s.size() && std::isspace(static_cast<unsigned char>(s[pos]))) {
     ++pos;
   }
   if (pos >= s.size() || s[pos] != '"') {
     return false;
   }
-  ++pos; // skip opening quote
+  ++pos;  // skip opening quote
   out.clear();
   while (pos < s.size() && s[pos] != '"') {
     if (s[pos] == '\\' && pos + 1 < s.size()) {
       char esc = s[pos + 1];
       switch (esc) {
-      case '"':
-        out += '"';
-        break;
-      case '\\':
-        out += '\\';
-        break;
-      case '/':
-        out += '/';
-        break;
-      case 'b':
-        out += '\b';
-        break;
-      case 'f':
-        out += '\f';
-        break;
-      case 'n':
-        out += '\n';
-        break;
-      case 'r':
-        out += '\r';
-        break;
-      case 't':
-        out += '\t';
-        break;
-      case 'u': {
-        if (pos + 5 < s.size()) {
-          std::string hex = s.substr(pos + 2, 4);
-          try {
-            char32_t cp = static_cast<char32_t>(std::stoul(hex, nullptr, 16));
-            out += CodepointToUtf8(cp);
-          } catch (...) {
-            out += '?';
+        case '"':
+          out += '"';
+          break;
+        case '\\':
+          out += '\\';
+          break;
+        case '/':
+          out += '/';
+          break;
+        case 'b':
+          out += '\b';
+          break;
+        case 'f':
+          out += '\f';
+          break;
+        case 'n':
+          out += '\n';
+          break;
+        case 'r':
+          out += '\r';
+          break;
+        case 't':
+          out += '\t';
+          break;
+        case 'u': {
+          if (pos + 5 < s.size()) {
+            std::string hex = s.substr(pos + 2, 4);
+            try {
+              char32_t cp = static_cast<char32_t>(std::stoul(hex, nullptr, 16));
+              out += CodepointToUtf8(cp);
+            } catch (...) {
+              out += '?';
+            }
+            pos += 4;
           }
-          pos += 4;
+          break;
         }
-        break;
-      }
-      default:
-        out += esc;
-        break;
+        default:
+          out += esc;
+          break;
       }
       pos += 2;
     } else {
@@ -163,9 +163,8 @@ static bool ParseJsonString(const std::string &s, size_t &pos,
   return true;
 }
 
-static bool LoadJsonMap(const std::string &path,
-                        std::unordered_map<std::string, int> &result) {
-
+static bool LoadJsonMap(const std::string& path,
+                        std::unordered_map<std::string, int>& result) {
   std::ifstream file(path);
   if (!file.is_open()) {
     return false;
@@ -213,15 +212,15 @@ static bool LoadJsonMap(const std::string &path,
   return pos < content.size() && content[pos] == '}';
 }
 
-bool BpeTokenizer::Load(const std::string &vocab_path,
-                        const std::string &merges_path,
-                        const std::string &special_path) {
+bool BpeTokenizer::Load(const std::string& vocab_path,
+                        const std::string& merges_path,
+                        const std::string& special_path) {
   if (!LoadJsonMap(vocab_path, vocab_) || vocab_.empty()) {
     return false;
   }
 
   int max_id = 0;
-  for (const auto &[token, id] : vocab_) {
+  for (const auto& [token, id] : vocab_) {
     if (id < 0 || id == std::numeric_limits<int>::max()) {
       return false;
     }
@@ -233,11 +232,11 @@ bool BpeTokenizer::Load(const std::string &vocab_path,
   }
 
   id_to_token_.resize(max_id + 1);
-  for (const auto &[token, id] : vocab_) {
+  for (const auto& [token, id] : vocab_) {
     id_to_token_[id] = token;
   }
   std::sort(special_tokens_.begin(), special_tokens_.end(),
-            [](const auto &a, const auto &b) {
+            [](const auto& a, const auto& b) {
               return a.first.size() > b.first.size();
             });
 
@@ -265,7 +264,7 @@ bool BpeTokenizer::Load(const std::string &vocab_path,
   if (!LoadJsonMap(special_path, special)) {
     return false;
   }
-  auto get_id = [&](const std::string &key) {
+  auto get_id = [&](const std::string& key) {
     auto it = special.find(key);
     return it == special.end() ? -1 : it->second;
   };
@@ -286,7 +285,7 @@ bool BpeTokenizer::Load(const std::string &vocab_path,
   return true;
 }
 
-std::vector<int> BpeTokenizer::Encode(const std::string &text) const {
+std::vector<int> BpeTokenizer::Encode(const std::string& text) const {
   if (text.empty()) {
     return {};
   }
@@ -295,8 +294,8 @@ std::vector<int> BpeTokenizer::Encode(const std::string &text) const {
   std::size_t pos = 0;
   while (pos < text.size()) {
     bool matched = false;
-    for (const auto &st : special_tokens_) {
-      const std::string &str = st.first;
+    for (const auto& st : special_tokens_) {
+      const std::string& str = st.first;
       if (pos + str.size() <= text.size() &&
           std::memcmp(text.data() + pos, str.data(), str.size()) == 0) {
         result.push_back(st.second);
@@ -310,8 +309,8 @@ std::vector<int> BpeTokenizer::Encode(const std::string &text) const {
     }
     // find right endpoint
     std::size_t end = text.size();
-    for (const auto &st : special_tokens_) {
-      const std::string &str = st.first;
+    for (const auto& st : special_tokens_) {
+      const std::string& str = st.first;
       std::size_t p = text.find(str, pos);
       if (p != std::string::npos && p < end) {
         end = p;
@@ -341,7 +340,7 @@ std::vector<int> BpeTokenizer::Encode(const std::string &text) const {
         }
       }
       if (best_idx >= word.size()) {
-        break; // no more merges possible
+        break;  // no more merges possible
       }
       // split
       word[best_idx] += word[best_idx + 1];
@@ -349,7 +348,7 @@ std::vector<int> BpeTokenizer::Encode(const std::string &text) const {
     }
     // transfer encode result
     // 3. Map to token IDs
-    for (const auto &w : word) {
+    for (const auto& w : word) {
       auto it = vocab_.find(w);
       if (it != vocab_.end()) {
         result.push_back(it->second);
@@ -368,7 +367,7 @@ std::string BpeTokenizer::DecodeToken(int token) const {
   return "";
 }
 
-std::string BpeTokenizer::Decode(const std::vector<int> &tokens) const {
+std::string BpeTokenizer::Decode(const std::vector<int>& tokens) const {
   // 1. Concatenate token strings
   std::string text;
   for (int id : tokens) {
@@ -402,4 +401,4 @@ std::string BpeTokenizer::Decode(const std::vector<int> &tokens) const {
 
   return result;
 }
-} // namespace mini_llama
+}  // namespace mini_llama

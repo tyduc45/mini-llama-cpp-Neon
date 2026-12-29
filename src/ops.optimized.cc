@@ -17,7 +17,7 @@ namespace mini_llama {
 void RecordOutputWorker(int index);
 #endif
 
-Tensor MatmulNaive(const Tensor &a, const Tensor &b) {
+Tensor MatmulNaive(const Tensor& a, const Tensor& b) {
   const int m = a.shape[0];
   const int k = a.shape[1];
   const int n = b.shape[1];
@@ -34,7 +34,7 @@ Tensor MatmulNaive(const Tensor &a, const Tensor &b) {
   return c;
 }
 
-Tensor MatmulThreaded(const Tensor &a, const Tensor &b) {
+Tensor MatmulThreaded(const Tensor& a, const Tensor& b) {
   const int m = a.shape[0];
   const int k = a.shape[1];
   const int n = b.shape[1];
@@ -59,7 +59,7 @@ Tensor MatmulThreaded(const Tensor &a, const Tensor &b) {
 // ---------------------------------------------------------------------------
 
 #ifdef MINI_LLAMA_USE_NEON
-static float DotSimdNeon(const float *a, const float *b, int n) {
+static float DotSimdNeon(const float* a, const float* b, int n) {
   float32x4_t sum = vdupq_n_f32(0.0f);
   int i = 0;
   for (; i + 4 <= n; i += 4) {
@@ -78,7 +78,7 @@ static float DotSimdNeon(const float *a, const float *b, int n) {
 #endif
 
 #ifdef MINI_LLAMA_USE_AVX2
-static float DotSimdAvx2(const float *a, const float *b, int n) {
+static float DotSimdAvx2(const float* a, const float* b, int n) {
   __m256 sum = _mm256_setzero_ps();
   int i = 0;
   for (; i + 8 <= n; i += 8) {
@@ -100,7 +100,7 @@ static float DotSimdAvx2(const float *a, const float *b, int n) {
 }
 #endif
 
-static float DotSimd(const float *a, const float *b, int n) {
+static float DotSimd(const float* a, const float* b, int n) {
 #if defined(MINI_LLAMA_USE_AVX2)
   return DotSimdAvx2(a, b, n);
 #elif defined(MINI_LLAMA_USE_NEON)
@@ -114,7 +114,7 @@ static float DotSimd(const float *a, const float *b, int n) {
 #endif
 }
 
-Tensor LinearNaive(const Tensor &x, const Tensor &weight) {
+Tensor LinearNaive(const Tensor& x, const Tensor& weight) {
   int in_features = weight.shape[1];
   int out_features = weight.shape[0];
   bool is_1d = x.shape.size() == 1;
@@ -130,7 +130,7 @@ Tensor LinearNaive(const Tensor &x, const Tensor &weight) {
   }
   return result;
 }
-Tensor LinearThreaded(const Tensor &x, const Tensor &weight) {
+Tensor LinearThreaded(const Tensor& x, const Tensor& weight) {
   int in_features = weight.shape[1];
   int out_features = weight.shape[0];
   bool is_1d = x.shape.size() == 1;
@@ -149,7 +149,7 @@ Tensor LinearThreaded(const Tensor &x, const Tensor &weight) {
   });
   return result;
 }
-Tensor LinearSimd(const Tensor &x, const Tensor &weight) {
+Tensor LinearSimd(const Tensor& x, const Tensor& weight) {
   int in_features = weight.shape[1];
   int out_features = weight.shape[0];
   bool is_1d = x.shape.size() == 1;
@@ -162,7 +162,7 @@ Tensor LinearSimd(const Tensor &x, const Tensor &weight) {
   }
   return result;
 }
-Tensor LinearThreadedSimd(const Tensor &x, const Tensor &weight) {
+Tensor LinearThreadedSimd(const Tensor& x, const Tensor& weight) {
   int in_features = weight.shape[1];
   int out_features = weight.shape[0];
   bool is_1d = x.shape.size() == 1;
@@ -178,4 +178,4 @@ Tensor LinearThreadedSimd(const Tensor &x, const Tensor &weight) {
   });
   return result;
 }
-} // namespace mini_llama
+}  // namespace mini_llama

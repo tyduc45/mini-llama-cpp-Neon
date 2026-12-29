@@ -1,7 +1,7 @@
 // Copyright (c) 2026 yus3nable
 // SPDX-License-Identifier: MIT
 
-#include "mini-llama/prompt_builder.h"
+#include "../include/mini-llama/prompt_builder.h"
 
 #include <cctype>
 #include <charconv>
@@ -15,14 +15,14 @@ namespace mini_llama {
 namespace {
 
 struct EvalContext {
-  const std::vector<ChatMessage> *messages = nullptr;
-  const ChatMessage *current_message = nullptr;
+  const std::vector<ChatMessage>* messages = nullptr;
+  const ChatMessage* current_message = nullptr;
   std::size_t message_index = 0;
   bool add_generation_prompt = false;
 };
 
 // Trim whitespace from both ends
-static std::string Trim(const std::string &s) {
+static std::string Trim(const std::string& s) {
   std::size_t a = 0;
   while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a]))) {
     ++a;
@@ -34,7 +34,7 @@ static std::string Trim(const std::string &s) {
   return s.substr(a, b - a);
 }
 
-static std::string StripJinjaTrimMarkers(const std::string &raw) {
+static std::string StripJinjaTrimMarkers(const std::string& raw) {
   std::string value = Trim(raw);
   if (!value.empty() && value.front() == '-') {
     value = Trim(value.substr(1));
@@ -46,41 +46,49 @@ static std::string StripJinjaTrimMarkers(const std::string &raw) {
   return value;
 }
 
-std::string Field(const ChatMessage *message, std::string_view key) {
-  if (!message)
+std::string Field(const ChatMessage* message, std::string_view key) {
+  if (!message) {
     return {};
-  if (key == "['role']" || key == "[\"role\"]" || key == ".role")
+  }
+  if (key == "['role']" || key == "[\"role\"]" || key == ".role") {
     return message->role;
-  if (key == "['content']" || key == "[\"content\"]" || key == ".content")
+  }
+  if (key == "['content']" || key == "[\"content\"]" || key == ".content") {
     return message->content;
+  }
   return {};
 }
 
-std::string Variable(const std::string &name, const EvalContext &ctx) {
-  if (name == "add_generation_prompt")
+std::string Variable(const std::string& name, const EvalContext& ctx) {
+  if (name == "add_generation_prompt") {
     return ctx.add_generation_prompt ? "true" : "false";
-  if (name == "loop.first")
+  }
+  if (name == "loop.first") {
     return ctx.message_index == 0 ? "true" : "false";
+  }
   if (name.compare(0, 8, "messages") == 0 && name.size() > 9 &&
       name[8] == '[') {
     const auto end = name.find(']', 9);
-    if (end == std::string::npos)
+    if (end == std::string::npos) {
       return {};
+    }
     std::size_t idx = 0;
     const auto result =
         std::from_chars(name.data() + 9, name.data() + end, idx);
     if (result.ec != std::errc{} || result.ptr != name.data() + end ||
-        idx >= ctx.messages->size())
+        idx >= ctx.messages->size()) {
       return {};
+    }
     return Field(&(*ctx.messages)[idx], std::string_view(name).substr(end + 1));
   }
-  if (name.compare(0, 7, "message") == 0)
+  if (name.compare(0, 7, "message") == 0) {
     return Field(ctx.current_message, std::string_view(name).substr(7));
+  }
   return {};
 }
 
 // 只解释字符串拼接和聊天模板用到的字段，消息内容直接写入输出。
-std::string EvalExpr(const std::string &expr, const EvalContext &ctx) {
+std::string EvalExpr(const std::string& expr, const EvalContext& ctx) {
   std::string out;
   std::size_t pos = 0;
   while (pos < expr.size()) {
@@ -93,24 +101,27 @@ std::string EvalExpr(const std::string &expr, const EvalContext &ctx) {
         char c = expr[pos++];
         if (c == '\\' && pos < expr.size()) {
           c = expr[pos++];
-          if (c == 'n')
+          if (c == 'n') {
             c = '\n';
-          else if (c == 't')
+          } else if (c == 't') {
             c = '\t';
-          else if (c == 'r')
+          } else if (c == 'r') {
             c = '\r';
-          else if (c != '\\' && c != ch)
+          } else if (c != '\\' && c != ch) {
             out += '\\';
+          }
         }
         out += c;
       }
-      if (pos < expr.size())
+      if (pos < expr.size()) {
         ++pos;
+      }
     } else {
       const auto end = expr.find('+', pos);
       out += Variable(Trim(expr.substr(pos, end - pos)), ctx);
-      if (end == std::string::npos)
+      if (end == std::string::npos) {
         break;
+      }
       pos = end + 1;
     }
   }
@@ -118,7 +129,7 @@ std::string EvalExpr(const std::string &expr, const EvalContext &ctx) {
 }
 
 // Evaluate a Jinja2 condition
-static bool EvalCondition(const std::string &cond_raw, const EvalContext &ctx) {
+static bool EvalCondition(const std::string& cond_raw, const EvalContext& ctx) {
   std::string cond = Trim(cond_raw);
   if (cond.empty()) {
     return false;
@@ -168,18 +179,18 @@ static bool EvalCondition(const std::string &cond_raw, const EvalContext &ctx) {
 // Template instruction
 struct Instr {
   enum Type { kText, kOutput, kIf, kEndIf, kFor, kEndFor } type;
-  std::string text;     // TEXT content, OUTPUT/IF/FOR expression
-  std::size_t jump = 0; // jump target for IF and ENDFOR
+  std::string text;      // TEXT content, OUTPUT/IF/FOR expression
+  std::size_t jump = 0;  // jump target for IF and ENDFOR
 };
 
 // For-loop frame
 struct ForFrame {
-  std::size_t pc = 0;    // FOR instruction index
-  std::size_t index = 0; // current iteration index
+  std::size_t pc = 0;     // FOR instruction index
+  std::size_t index = 0;  // current iteration index
 };
 
 // Compile a Jinja2 template string into an instruction sequence
-static std::vector<Instr> CompileTemplate(const std::string &tmpl) {
+static std::vector<Instr> CompileTemplate(const std::string& tmpl) {
   std::vector<Instr> instrs;
   std::stack<std::size_t> if_stack;
   std::stack<std::size_t> for_stack;
@@ -208,7 +219,7 @@ static std::vector<Instr> CompileTemplate(const std::string &tmpl) {
         for_stack.pop();
         instrs.push_back({Instr::kEndFor, "", for_pc});
         instrs[for_pc].jump =
-            instrs.size(); // FOR jumps to after ENDFOR when done
+            instrs.size();  // FOR jumps to after ENDFOR when done
       } else if (stmt.rfind("if ", 0) == 0) {
         // {% if cond %}
         instrs.push_back({Instr::kIf, stmt.substr(3)});
@@ -221,7 +232,7 @@ static std::vector<Instr> CompileTemplate(const std::string &tmpl) {
         if_stack.pop();
         instrs.push_back({Instr::kEndIf, ""});
         instrs[if_pc].jump =
-            instrs.size(); // IF jumps to after ENDIF when false
+            instrs.size();  // IF jumps to after ENDIF when false
       }
     } else if (pos + 1 < tmpl.size() && tmpl[pos] == '{' &&
                tmpl[pos + 1] == '{') {
@@ -264,8 +275,8 @@ static std::vector<Instr> CompileTemplate(const std::string &tmpl) {
 }
 
 // Execute compiled template instructions.
-static std::string ExecuteTemplate(const std::vector<Instr> &instrs,
-                                   const std::vector<ChatMessage> &messages,
+static std::string ExecuteTemplate(const std::vector<Instr>& instrs,
+                                   const std::vector<ChatMessage>& messages,
                                    bool add_gen) {
   std::string output;
   EvalContext ctx;
@@ -276,74 +287,74 @@ static std::string ExecuteTemplate(const std::vector<Instr> &instrs,
   std::size_t pc = 0;
 
   while (pc < instrs.size()) {
-    const Instr &instr = instrs[pc];
+    const Instr& instr = instrs[pc];
     switch (instr.type) {
-    case Instr::kText:
-      output += instr.text;
-      ++pc;
-      break;
-    case Instr::kOutput:
-      output += EvalExpr(instr.text, ctx);
-      ++pc;
-      break;
-    case Instr::kIf:
-      if (!EvalCondition(instr.text, ctx)) {
-        pc = instr.jump; // skip to after ENDIF
-      } else {
+      case Instr::kText:
+        output += instr.text;
         ++pc;
-      }
-      break;
-    case Instr::kEndIf:
-      ++pc;
-      break;
-    case Instr::kFor: {
-      // Check if we're entering or continuing a loop
-      if (for_stack.empty() || for_stack.top().pc != pc) {
-        // New loop iteration
-        ForFrame frame;
-        frame.pc = pc;
-        frame.index = 0;
-        for_stack.push(frame);
-        if (messages.empty()) {
-          for_stack.pop();
-          pc = instr.jump; // skip loop body
+        break;
+      case Instr::kOutput:
+        output += EvalExpr(instr.text, ctx);
+        ++pc;
+        break;
+      case Instr::kIf:
+        if (!EvalCondition(instr.text, ctx)) {
+          pc = instr.jump;  // skip to after ENDIF
         } else {
-          ctx.current_message = &messages[0];
-          ctx.message_index = 0;
           ++pc;
         }
-      } else {
-        // Continue to next iteration
-        ForFrame &frame = for_stack.top();
-        ++frame.index;
-        if (frame.index >= messages.size()) {
-          for_stack.pop();
-          pc = instr.jump; // exit loop
+        break;
+      case Instr::kEndIf:
+        ++pc;
+        break;
+      case Instr::kFor: {
+        // Check if we're entering or continuing a loop
+        if (for_stack.empty() || for_stack.top().pc != pc) {
+          // New loop iteration
+          ForFrame frame;
+          frame.pc = pc;
+          frame.index = 0;
+          for_stack.push(frame);
+          if (messages.empty()) {
+            for_stack.pop();
+            pc = instr.jump;  // skip loop body
+          } else {
+            ctx.current_message = &messages[0];
+            ctx.message_index = 0;
+            ++pc;
+          }
         } else {
-          ctx.current_message = &messages[frame.index];
-          ctx.message_index = frame.index;
-          ++pc;
+          // Continue to next iteration
+          ForFrame& frame = for_stack.top();
+          ++frame.index;
+          if (frame.index >= messages.size()) {
+            for_stack.pop();
+            pc = instr.jump;  // exit loop
+          } else {
+            ctx.current_message = &messages[frame.index];
+            ctx.message_index = frame.index;
+            ++pc;
+          }
         }
+        break;
       }
-      break;
-    }
-    case Instr::kEndFor:
-      pc = instr.jump; // jump back to FOR
-      break;
+      case Instr::kEndFor:
+        pc = instr.jump;  // jump back to FOR
+        break;
     }
   }
 
   return output;
 }
 
-} // anonymous namespace
+}  // anonymous namespace
 
-void PromptBuilder::SetChatTemplate(const std::string &template_str) {
+void PromptBuilder::SetChatTemplate(const std::string& template_str) {
   chat_template_ = template_str;
 }
 
-std::string
-PromptBuilder::Build(const std::vector<ChatMessage> &messages) const {
+std::string PromptBuilder::Build(
+    const std::vector<ChatMessage>& messages) const {
   if (chat_template_.empty()) {
     return BuildPlain(messages);
   }
@@ -361,10 +372,10 @@ PromptBuilder::Build(const std::vector<ChatMessage> &messages) const {
   return BuildPlain(messages);
 }
 
-std::string
-PromptBuilder::BuildPlain(const std::vector<ChatMessage> &messages) const {
+std::string PromptBuilder::BuildPlain(
+    const std::vector<ChatMessage>& messages) const {
   std::string prompt;
-  for (const auto &msg : messages) {
+  for (const auto& msg : messages) {
     if (msg.role == "system") {
       prompt += "System: " + msg.content + "\n";
     } else if (msg.role == "user") {
@@ -381,12 +392,12 @@ PromptBuilder::BuildPlain(const std::vector<ChatMessage> &messages) const {
 //   If no system message, inject default system message.
 //   Each message: <|im_start|>{role}\n{content}<|im_end|>\n
 //   Final assistant prompt: <|im_start|>assistant\n
-std::string
-PromptBuilder::BuildQwen2(const std::vector<ChatMessage> &messages) const {
+std::string PromptBuilder::BuildQwen2(
+    const std::vector<ChatMessage>& messages) const {
   std::string prompt;
 
   bool has_system = false;
-  for (const auto &msg : messages) {
+  for (const auto& msg : messages) {
     if (msg.role == "system") {
       has_system = true;
       break;
@@ -397,7 +408,7 @@ PromptBuilder::BuildQwen2(const std::vector<ChatMessage> &messages) const {
     prompt += "<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n";
   }
 
-  for (const auto &msg : messages) {
+  for (const auto& msg : messages) {
     if (msg.role != "system" && msg.role != "user" && msg.role != "assistant") {
       continue;
     }
@@ -408,4 +419,4 @@ PromptBuilder::BuildQwen2(const std::vector<ChatMessage> &messages) const {
   return prompt;
 }
 
-} // namespace mini_llama
+}  // namespace mini_llama

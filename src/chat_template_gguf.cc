@@ -21,13 +21,16 @@ std::string LoadChatTemplateFromGguf(const std::string &gguf_path) {
       GgufMetadataKv kv{};
       GetGgufMetadataKv(kv, context);
       const auto *text = std::get_if<GgufString>(&kv.value);
-      if (!text)
+      if (!text) {
         continue;
+      }
       const auto key = kv.key.View();
-      if (key == "tokenizer.chat_template")
+      if (key == "tokenizer.chat_template") {
         return std::string(text->View());
-      if (key == "general.architecture")
+      }
+      if (key == "general.architecture") {
         qwen2 = text->View() == "qwen2";
+      }
     }
     return qwen2 ? "qwen2" : "";
   } catch (const std::runtime_error &) {

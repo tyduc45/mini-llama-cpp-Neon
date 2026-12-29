@@ -46,9 +46,9 @@ enum class GgufValueType : uint32_t {
 };
 
 struct GgufArray;
-using GgufValue = std::variant<uint8_t, int8_t, uint16_t, int16_t, uint32_t,
-                               int32_t, float, bool, GgufString, GgufArray,
-                               uint64_t, int64_t, double>;
+using GgufValue =
+    std::variant<uint8_t, int8_t, uint16_t, int16_t, uint32_t, int32_t, float,
+                 bool, GgufString, GgufArray, uint64_t, int64_t, double>;
 
 struct GgufArray {
   uint32_t type; // 元素的 GgufValueType 编号。
@@ -65,7 +65,7 @@ struct GgufTensorInfo {
   GgufString key;
   uint32_t n_dimensions;
   std::vector<uint64_t> dimensions;
-  uint32_t type; // GgmlType
+  uint32_t type;   // GgmlType
   uint64_t offset; // 相对于数据区开头的字节偏移。
   uint64_t byte_size;
 };

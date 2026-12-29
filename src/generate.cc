@@ -1,15 +1,15 @@
-#include "mini-llama/generate.h"
+#include "../include/mini-llama/generate.h"
 
 #include <stdexcept>
 
-#include "mini-llama/forward.h"
+#include "../include/mini-llama/forward.h"
 
 namespace mini_llama {
 
-std::vector<int> Generate(const MiniLlamaModel &model,
-                          const std::vector<int> &prompt, int n_predict,
-                          const SamplingParams &params, int eos_id) {
-  const ModelConfig &c = model.config;
+std::vector<int> Generate(const MiniLlamaModel& model,
+                          const std::vector<int>& prompt, int n_predict,
+                          const SamplingParams& params, int eos_id) {
+  const ModelConfig& c = model.config;
   if (prompt.empty() || n_predict < 0) {
     throw std::invalid_argument("Generate: empty prompt or negative n_predict");
   }
@@ -40,4 +40,4 @@ std::vector<int> Generate(const MiniLlamaModel &model,
   return generated;
 }
 
-} // namespace mini_llama
+}  // namespace mini_llama

@@ -46,9 +46,12 @@ enum class GgmlType : uint32_t {
   kF8_E4M3 = 43,
 };
 
+bool IsQuantized(GgmlType type);
+uint64_t RowBytes(GgmlType type, uint64_t elements);
+
 // dimensions[0] 是每行的元素数，返回紧密存储时的总字节数。
-uint64_t TensorBytes(GgmlType type, const std::vector<uint64_t> &dimensions);
+uint64_t TensorBytes(GgmlType type, const std::vector<uint64_t>& dimensions);
 
-} // namespace mini_llama
+}  // namespace mini_llama
 
-#endif // INCLUDE_MINI_LLAMA_GGML_LAYOUT_H_
+#endif  // INCLUDE_MINI_LLAMA_GGML_LAYOUT_H_

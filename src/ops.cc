@@ -1,16 +1,17 @@
 #include "../include/mini-llama/ops.h"
 
+#include <cmath>
 #include <stdexcept>
 #include <string>
-#include <cmath>
 
 #include "../include/mini-llama/ops_dispatch.h"
+#include "../include/mini-llama/validation.h"
 
 namespace mini_llama {
 
 // Matrix multiplication: c = a * b
 // a: [m, k], b: [k, n], c: [m, n]
-Tensor Matmul(const Tensor &a, const Tensor &b) {
+Tensor Matmul(const Tensor& a, const Tensor& b) {
   return MatmulDispatch(a, b, DefaultMatmulMode());
 }
 
@@ -18,13 +19,13 @@ Tensor Matmul(const Tensor &a, const Tensor &b) {
 // x: [in_features] or [1, in_features]
 // weight: [out_features, in_features]
 // result keeps x rank: [out_features] or [1, out_features]
-Tensor Linear(const Tensor &x, const Tensor &weight) {
+Tensor Linear(const Tensor& x, const Tensor& weight) {
   return LinearDispatch(x, weight, DefaultMatmulMode());
 }
 
 // RMSNorm: y = x / sqrt(mean(x^2) + eps) * weight
 // x: [dim], weight: [dim], result: [dim]
-Tensor RmsNorm(const Tensor &x, const Tensor &weight, float eps) {
+Tensor RmsNorm(const Tensor& x, const Tensor& weight, float eps) {
   int dim = x.shape[0];
   float x2_mean = 0.0f;
   Tensor y({dim}, 0.0f);
@@ -42,7 +43,7 @@ Tensor RmsNorm(const Tensor &x, const Tensor &weight, float eps) {
 
 // Softmax over a 1D tensor
 // x: [n], result: [n]
-Tensor Softmax(const Tensor &x) {
+Tensor Softmax(const Tensor& x) {
   float inv_exp_sum = 0.0f;
   int dim = x.shape[0];
   Tensor result({dim}, 0.0f);
@@ -61,7 +62,7 @@ Tensor Softmax(const Tensor &x) {
 }
 
 // SiLU activation: Silu(x) = x * sigmoid(x)
-Tensor Silu(const Tensor &x) {
+Tensor Silu(const Tensor& x) {
   int dim = x.shape[0];
   Tensor result({dim}, 0.0f);
   for (int i = 0; i < dim; i++) {
@@ -72,7 +73,7 @@ Tensor Silu(const Tensor &x) {
 }
 
 // Element-wise multiplication
-Tensor ElementwiseMul(const Tensor &a, const Tensor &b) {
+Tensor ElementwiseMul(const Tensor& a, const Tensor& b) {
   std::vector<int> shape = a.shape;
   int size = a.data.size();
   Tensor result(shape, 0.0f);
@@ -83,15 +84,15 @@ Tensor ElementwiseMul(const Tensor &a, const Tensor &b) {
 }
 
 // SwiGLU: SwiGlu(gate, up) = Silu(gate) * up
-Tensor SwiGlu(const Tensor &gate, const Tensor &up) {
+Tensor SwiGlu(const Tensor& gate, const Tensor& up) {
   return ElementwiseMul(Silu(gate), up);
 }
 
-void Rope(Tensor &q, Tensor &k, int pos, float theta, RopeType rope_type) {
+void Rope(Tensor& q, Tensor& k, int pos, float theta, RopeType rope_type) {
   if (pos < 0) {
     throw std::out_of_range("Rope: negative position");
   }
-  if (!std::isfinite(theta) || theta <= 0.0f) {
+  if (!validation::IsPositiveFinite(theta)) {
     throw std::invalid_argument("Rope: theta must be finite and positive");
   }
   if (rope_type != RopeType::kNormal && rope_type != RopeType::kNeoX) {
@@ -116,9 +117,9 @@ void Rope(Tensor &q, Tensor &k, int pos, float theta, RopeType rope_type) {
     const float freq = 1.0f / std::pow(theta, 2.0f * i / head_dim);
     const float cosine = std::cos(pos * freq);
     const float sine = std::sin(pos * freq);
-    for (Tensor *heads : {&q, &k}) {
+    for (Tensor* heads : {&q, &k}) {
       for (std::size_t base = 0; base < heads->size(); base += head_dim) {
-        float *head = heads->data.data() + base;
+        float* head = heads->data.data() + base;
         const float x = head[a];
         const float y = head[b];
         head[a] = x * cosine - y * sine;
@@ -129,7 +130,7 @@ void Rope(Tensor &q, Tensor &k, int pos, float theta, RopeType rope_type) {
 }
 
 // Argmax: return FlatIndex of maximum value
-int ArgMax(const Tensor &x) {
+int ArgMax(const Tensor& x) {
   float max = x.data[0];
   int idx = 0;
   for (int i = 0; i < x.data.size(); i++) {
@@ -141,4 +142,4 @@ int ArgMax(const Tensor &x) {
   return idx;
 }
 
-} // namespace mini_llama
+}  // namespace mini_llama

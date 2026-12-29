@@ -1,12 +1,16 @@
 # Keep project inputs. Everything else is local by default.
 *
 !/.gitignore
+!/.clang-format
 !/CMakeLists.txt
 !/test/CMakeLists.txt
 !/*.md
 !/LICENSE
 
 # Traverse the source, test, and documentation trees.
+!/script/
+!/script/*.py
+!/script/requirements.txt
 !/src/
 !/include/
 !/test/

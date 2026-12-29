@@ -1,4 +1,4 @@
-#include "mini-llama/sampler.h"
+#include "../include/mini-llama/sampler.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,12 +6,13 @@
 #include <stdexcept>
 #include <vector>
 
-#include "mini-llama/ops.h"
+#include "../include/mini-llama/ops.h"
+#include "../include/mini-llama/validation.h"
 
 namespace mini_llama {
 namespace {
 
-void ValidateLogits(const Tensor &logits) {
+void ValidateLogits(const Tensor& logits) {
   if (logits.num_dims() != 1 || logits.data.empty()) {
     throw std::runtime_error("sampler: expected nonempty 1D logits");
   }
@@ -23,31 +24,33 @@ void ValidateLogits(const Tensor &logits) {
   }
 }
 
-} // namespace
+}  // namespace
 
 MiniSampler::MiniSampler(unsigned int seed)
     : rng_(seed == 0 ? std::random_device{}() : seed) {}
 
-MiniSampler::MiniSampler(const SamplingParams &params) : MiniSampler(params.seed) {}
+MiniSampler::MiniSampler(const SamplingParams& params)
+    : MiniSampler(params.seed) {}
 
-int MiniSampler::SampleGreedy(const Tensor &logits) {
+int MiniSampler::SampleGreedy(const Tensor& logits) {
   ValidateLogits(logits);
   return ArgMax(logits);
 }
 
-int MiniSampler::SampleTemperature(const Tensor &logits, float temperature) {
+int MiniSampler::SampleTemperature(const Tensor& logits, float temperature) {
   return Sample(logits, {temperature, 0});
 }
 
-int MiniSampler::SampleTopK(const Tensor &logits, float temperature, int top_k) {
+int MiniSampler::SampleTopK(const Tensor& logits, float temperature,
+                            int top_k) {
   if (top_k <= 0) {
     throw std::runtime_error("SampleTopK: top_k must be positive");
   }
   return Sample(logits, {temperature, top_k});
 }
 
-int MiniSampler::Sample(const Tensor &logits, const SamplingParams &params) {
-  if (!std::isfinite(params.temperature) || params.temperature < 0.0f) {
+int MiniSampler::Sample(const Tensor& logits, const SamplingParams& params) {
+  if (!validation::IsNonnegativeFinite(params.temperature)) {
     throw std::runtime_error("sampler: invalid temperature");
   }
   if (params.top_k < 0) {
@@ -58,14 +61,15 @@ int MiniSampler::Sample(const Tensor &logits, const SamplingParams &params) {
   }
 
   ValidateLogits(logits);
-  const auto &scores = logits.data;
+  const auto& scores = logits.data;
   std::vector<int> ids(scores.size());
   std::iota(ids.begin(), ids.end(), 0);
   if (params.top_k > 0) {
     const int k = std::min(params.top_k, logits.shape[0]);
-    std::partial_sort(ids.begin(), ids.begin() + k, ids.end(), [&](int a, int b) {
-      return scores[a] == scores[b] ? a < b : scores[a] > scores[b];
-    });
+    std::partial_sort(
+        ids.begin(), ids.begin() + k, ids.end(), [&](int a, int b) {
+          return scores[a] == scores[b] ? a < b : scores[a] > scores[b];
+        });
     ids.resize(k);
   }
 
@@ -91,4 +95,4 @@ int MiniSampler::Sample(const Tensor &logits, const SamplingParams &params) {
   return ids.back();
 }
 
-} // namespace mini_llama
+}  // namespace mini_llama

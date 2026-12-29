@@ -10,11 +10,12 @@
 
 #include "../include/mini-llama/ops.h"
 #include "../include/mini-llama/thread_pool.h"
+#include "../include/mini-llama/validation.h"
 
 namespace mini_llama {
 
-Tensor AttentionForward(const Tensor &q, const Tensor &k, const Tensor &v,
-                        int pos, int layer, KVCache &kv_cache) {
+Tensor AttentionForward(const Tensor& q, const Tensor& k, const Tensor& v,
+                        int pos, int layer, KVCache& kv_cache) {
   if (q.num_dims() != 2 || k.num_dims() != 2 || q.shape[1] != k.shape[1]) {
     throw std::invalid_argument(
         "AttentionForward: expected 2D Q and K with the same head_dim");
@@ -37,10 +38,10 @@ Tensor AttentionForward(const Tensor &q, const Tensor &k, const Tensor &v,
   parallel_for(0, n_heads, [&](int h) {
     const int kv_head = h / group_size;
     const std::size_t offset = static_cast<std::size_t>(h) * head_dim;
-    const float *query = q.data.data() + offset;
+    const float* query = q.data.data() + offset;
     Tensor scores({pos + 1});
     for (int t = 0; t <= pos; ++t) {
-      const float *key = kv_cache.KeyPtr(layer, t, kv_head);
+      const float* key = kv_cache.KeyPtr(layer, t, kv_head);
       float dot = 0.0f;
       for (int d = 0; d < head_dim; ++d) {
         dot += query[d] * key[d];
@@ -50,9 +51,9 @@ Tensor AttentionForward(const Tensor &q, const Tensor &k, const Tensor &v,
 
     // GQA: 同组查询头共享 K、V，各自计算概率，只写自己的输出行。
     const Tensor probs = Softmax(scores);
-    float *out = attn_out.data.data() + offset;
+    float* out = attn_out.data.data() + offset;
     for (int t = 0; t <= pos; ++t) {
-      const float *value = kv_cache.ValuePtr(layer, t, kv_head);
+      const float* value = kv_cache.ValuePtr(layer, t, kv_head);
       for (int d = 0; d < head_dim; ++d) {
         out[d] += probs.data[t] * value[d];
       }
@@ -63,8 +64,8 @@ Tensor AttentionForward(const Tensor &q, const Tensor &k, const Tensor &v,
 
 namespace {
 
-void RequireShape(const Tensor &t, std::initializer_list<int> expected,
-                  const char *name) {
+void RequireShape(const Tensor& t, std::initializer_list<int> expected,
+                  const char* name) {
   if (!std::equal(t.shape.begin(), t.shape.end(), expected.begin(),
                   expected.end())) {
     throw std::invalid_argument(std::string("forward: bad shape for ") + name);
@@ -72,8 +73,18 @@ void RequireShape(const Tensor &t, std::initializer_list<int> expected,
   t.ValidateStorage(name);
 }
 
-void ValidateLayer(const Tensor &x, const LayerWeights &w,
-                   const ModelConfig &c) {
+void RequireShape(const QuantizedTensor& weight,
+                  std::initializer_list<int> expected, const char* name) {
+  const auto& shape = weight.Shape();
+  if (!std::equal(shape.begin(), shape.end(), expected.begin(),
+                  expected.end())) {
+    throw std::invalid_argument(std::string("forward: bad shape for ") + name);
+  }
+  weight.ValidateStorage();
+}
+
+void ValidateLayer(const Tensor& x, const LayerWeights& w,
+                   const ModelConfig& c) {
   if (c.dim <= 0 || c.hidden_dim <= 0 || c.head_dim <= 0 ||
       c.head_dim % 2 != 0 || c.n_heads <= 0 || c.n_kv_heads <= 0 ||
       c.n_heads % c.n_kv_heads != 0 ||
@@ -81,7 +92,7 @@ void ValidateLayer(const Tensor &x, const LayerWeights &w,
     throw std::invalid_argument(
         "ForwardLayer: invalid dimensions or head counts");
   }
-  if (!std::isfinite(c.rms_norm_eps) || c.rms_norm_eps < 0.0f) {
+  if (!validation::IsNonnegativeFinite(c.rms_norm_eps)) {
     throw std::invalid_argument("ForwardLayer: invalid rms_norm_eps");
   }
 
@@ -100,42 +111,42 @@ void ValidateLayer(const Tensor &x, const LayerWeights &w,
   RequireShape(w.w_down, {c.dim, c.hidden_dim}, "w_down");
 }
 
-void AddInPlace(Tensor &out, const Tensor &delta) {
+void AddInPlace(Tensor& out, const Tensor& delta) {
   for (std::size_t i = 0; i < out.size(); ++i) {
     out.data[i] += delta.data[i];
   }
 }
 
-Tensor ProjectHeads(const Tensor &h, const Tensor &weight, const Tensor &bias,
-                    int heads, int head_dim) {
-  Tensor projected = Linear(h, weight);
-  if (!bias.shape.empty() || !bias.data.empty()) {
+Tensor ProjectHeads(const Tensor& h, const QuantizedTensor& weight,
+                    const QuantizedTensor& bias, int heads, int head_dim) {
+  Tensor projected = Linear(h, weight.OwnedTensor());
+  if (!bias.Empty()) {
     RequireShape(bias, {heads * head_dim}, "QKV bias");
-    AddInPlace(projected, bias);
+    AddInPlace(projected, bias.OwnedTensor());
   }
   // Linear 的输出按头连续存放，分头只需修改形状。
   projected.shape = {heads, head_dim};
   return projected;
 }
 
-Tensor FfnForward(const Tensor &h, const LayerWeights &w) {
-  const Tensor gate = Linear(h, w.w_gate);
-  const Tensor up = Linear(h, w.w_up);
-  return Linear(SwiGlu(gate, up), w.w_down);
+Tensor FfnForward(const Tensor& h, const LayerWeights& w) {
+  const Tensor gate = Linear(h, w.w_gate.OwnedTensor());
+  const Tensor up = Linear(h, w.w_up.OwnedTensor());
+  return Linear(SwiGlu(gate, up), w.w_down.OwnedTensor());
 }
 
-} // namespace
+}  // namespace
 
-Tensor ForwardLayer(const Tensor &x, const LayerWeights &w,
-                    const ModelConfig &c, int pos, int layer,
-                    KVCache &kv_cache) {
+Tensor ForwardLayer(const Tensor& x, const LayerWeights& w,
+                    const ModelConfig& c, int pos, int layer,
+                    KVCache& kv_cache) {
   if (layer < 0 || layer >= c.n_layers || pos < 0 || pos >= c.max_seq_len) {
     throw std::out_of_range("ForwardLayer: layer or position out of range");
   }
   ValidateLayer(x, w, c);
 
   // attention projection calculate q k v
-  const Tensor h = RmsNorm(x, w.attention_norm, c.rms_norm_eps);
+  const Tensor h = RmsNorm(x, w.attention_norm.OwnedTensor(), c.rms_norm_eps);
   Tensor q = ProjectHeads(h, w.wq, w.bq, c.n_heads, c.head_dim);
   Tensor k = ProjectHeads(h, w.wk, w.bk, c.n_kv_heads, c.head_dim);
   const Tensor v = ProjectHeads(h, w.wv, w.bv, c.n_kv_heads, c.head_dim);
@@ -144,19 +155,19 @@ Tensor ForwardLayer(const Tensor &x, const LayerWeights &w,
   // attention calculation
   Tensor attn = AttentionForward(q, k, v, pos, layer, kv_cache);
   attn.shape = {c.n_heads * c.head_dim};
-  Tensor x_attn = Linear(attn, w.wo);
+  Tensor x_attn = Linear(attn, w.wo.OwnedTensor());
   AddInPlace(x_attn, x);
 
   // nural network calculation
-  const Tensor h2 = RmsNorm(x_attn, w.ffn_norm, c.rms_norm_eps);
+  const Tensor h2 = RmsNorm(x_attn, w.ffn_norm.OwnedTensor(), c.rms_norm_eps);
   Tensor out = FfnForward(h2, w);
   AddInPlace(out, x_attn);
   return out;
 }
 
-Tensor ForwardToken(const MiniLlamaModel &model, int token, int pos,
-                    KVCache &kv_cache) {
-  const ModelConfig &c = model.config;
+Tensor ForwardToken(const MiniLlamaModel& model, int token, int pos,
+                    KVCache& kv_cache) {
+  const ModelConfig& c = model.config;
   if (token < 0 || token >= c.vocab_size) {
     throw std::out_of_range("ForwardToken: token id out of range");
   }
@@ -171,17 +182,16 @@ Tensor ForwardToken(const MiniLlamaModel &model, int token, int pos,
   RequireShape(model.final_norm, {c.dim}, "final_norm");
   RequireShape(model.lm_head, {c.vocab_size, c.dim}, "lm_head");
 
-  Tensor x({c.dim});
-  const auto offset = static_cast<std::size_t>(token) * c.dim;
-  std::copy_n(model.token_embedding.data.data() + offset, c.dim, x.data.begin());
+  Tensor x = model.token_embedding.ReadRow(token);
   for (int layer = 0; layer < c.n_layers; ++layer) {
     x = ForwardLayer(x, model.layers[layer], c, pos, layer, kv_cache);
   }
-  return Linear(RmsNorm(x, model.final_norm, c.rms_norm_eps), model.lm_head);
+  const auto h = RmsNorm(x, model.final_norm.OwnedTensor(), c.rms_norm_eps);
+  return Linear(h, model.lm_head.OwnedTensor());
 }
 
-Tensor ForwardBatch(const MiniLlamaModel &model, const std::vector<int> &tokens,
-                    int start_pos, KVCache &kv_cache) {
+Tensor ForwardBatch(const MiniLlamaModel& model, const std::vector<int>& tokens,
+                    int start_pos, KVCache& kv_cache) {
   if (tokens.empty()) {
     throw std::invalid_argument("ForwardBatch: empty batch");
   }
@@ -199,4 +209,4 @@ Tensor ForwardBatch(const MiniLlamaModel &model, const std::vector<int> &tokens,
   return logits;
 }
 
-} // namespace mini_llama
+}  // namespace mini_llama

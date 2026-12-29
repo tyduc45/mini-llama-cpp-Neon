@@ -3,13 +3,13 @@
 
 #include <vector>
 
-#include "tensor.h"
+#include "quantized_tensor.h"
 
 namespace mini_llama {
 
 enum class RopeType {
-  kNormal, // 相邻分量配对
-  kNeoX,   // 前后两半的对应分量配对
+  kNormal,  // 相邻分量配对
+  kNeoX,    // 前后两半的对应分量配对
 };
 
 struct ModelConfig {
@@ -28,28 +28,34 @@ struct ModelConfig {
 
 // q_dim = n_heads * head_dim，kv_dim = n_kv_heads * head_dim。
 struct LayerWeights {
-  Tensor attention_norm; // [dim]
-  Tensor wq;             // [q_dim, dim]
-  Tensor wk;             // [kv_dim, dim]
-  Tensor wv;             // [kv_dim, dim]
-  Tensor bq;             // 可选 [q_dim]
-  Tensor bk;             // 可选 [kv_dim]
-  Tensor bv;             // 可选 [kv_dim]
-  Tensor wo;             // [dim, q_dim]
-  Tensor ffn_norm;       // [dim]
-  Tensor w_gate;         // [hidden_dim, dim]
-  Tensor w_up;           // [hidden_dim, dim]
-  Tensor w_down;         // [dim, hidden_dim]
+  QuantizedTensor attention_norm;  // [dim]
+  QuantizedTensor wq;              // [q_dim, dim]
+  QuantizedTensor wk;              // [kv_dim, dim]
+  QuantizedTensor wv;              // [kv_dim, dim]
+  QuantizedTensor bq;              // 可选 [q_dim]
+  QuantizedTensor bk;              // 可选 [kv_dim]
+  QuantizedTensor bv;              // 可选 [kv_dim]
+  QuantizedTensor wo;              // [dim, q_dim]
+  QuantizedTensor ffn_norm;        // [dim]
+  QuantizedTensor w_gate;          // [hidden_dim, dim]
+  QuantizedTensor w_up;            // [hidden_dim, dim]
+  QuantizedTensor w_down;          // [dim, hidden_dim]
 };
 
 struct MiniLlamaModel {
   ModelConfig config;
-  Tensor token_embedding;           // [vocab_size, dim]
-  std::vector<LayerWeights> layers; // [n_layers]
-  Tensor final_norm;                // [dim]
-  Tensor lm_head;                   // [vocab_size, dim]
+  QuantizedTensor token_embedding;   // [vocab_size, dim]
+  std::vector<LayerWeights> layers;  // [n_layers]
+  QuantizedTensor final_norm;        // [dim]
+  QuantizedTensor lm_head;           // [vocab_size, dim]
 };
 
-} // namespace mini_llama
+enum class MiniLlamaDeviceType { kCpu };
 
-#endif // INCLUDE_MINI_LLAMA_MODEL_H_
+// 在 token 循环前准备一次，保留源模型的映射和原始编码。
+MiniLlamaModel PrepareModel(const MiniLlamaModel& src,
+                            MiniLlamaDeviceType device);
+
+}  // namespace mini_llama
+
+#endif  // INCLUDE_MINI_LLAMA_MODEL_H_

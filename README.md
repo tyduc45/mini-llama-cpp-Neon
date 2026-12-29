@@ -25,6 +25,78 @@ The inspector prints the file summary, all metadata keys and the first six tenso
 Arrays show their element type and count. Use --tensors to list every tensor.
 Dimensions follow GGUF order. Tensor offsets are in bytes from the start of the data section.
 
+# Load and verify GGUF weights
+
+```cpp
+#include "mini-llama/gguf_loader.h"
+
+auto model = mini_llama::LoadGgufModel("models/tiny/model.gguf");
+const auto &wk = model.layers.at(0).wk;
+```
+
+The loader binds Qwen2 and Llama weights to a read-only file mapping.
+Each weight keeps the mapping alive and exposes its original encoding through
+`Type()`, `Data()` and `ByteSize()`. The last dimension of `Shape()` is the row width.
+Use `PrepareModel(model, MiniLlamaDeviceType::kCpu)` before running CPU inference.
+
+```bash
+cmake -S . -B build-weights -DBUILD_TESTING=ON
+cmake --build build-weights --target verify_gguf_weights -j4
+./build-weights/test/verify_gguf_weights /path/to/model.gguf
+```
+
+The verifier opens the file again to compare every model field with the tensor directory.
+It checks shapes, types, relative offsets, every stored byte and output weight sharing.
+
+# How do I compare Qwen2 CPU logits with PyTorch and ref?
+
+```cpp
+#include "mini-llama/forward.h"
+#include "mini-llama/gguf_loader.h"
+
+mini_llama::Tensor FirstStep(const std::string& path, int token) {
+  using namespace mini_llama;
+  const auto model = LoadGgufModel(path);
+  const auto device = MiniLlamaDeviceType::kCpu;
+  const auto cpu_model = PrepareModel(model, device);
+  const auto& c = cpu_model.config;
+  KVCache cache(c.n_layers, 1, c.n_kv_heads, c.head_dim);
+  return ForwardToken(cpu_model, token, 0, cache);
+}
+```
+
+Prepare the model once before processing a sequence. CPU preparation expands F32 and Q8_0
+weights into FP32 tensors. Input embeddings stay mapped and decode one row per token.
+A tied output projection needs only one full FP32 copy. For multiple steps, reuse the
+same cache and allocate enough positions for all input tokens.
+
+From the project root, build the C++ tools and install the Python CPU dependencies.
+The comparison also requires a local ref executable with `generate --dump-logits`.
+
+```bash
+cmake -S . -B build-forward -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build-forward --target verify_qwen2_forward verify_gguf_weights -j4
+python3 -m venv build-forward/venv
+source build-forward/venv/bin/activate
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install -r script/requirements.txt
+
+ref=../mini-llama-ref/mini-llama-cpp
+model="$ref/models/chat/Qwen2-0.5B-Instruct-Q8_0.gguf"
+python script/compare_qwen2.py --model "$model" --ref "$ref/build/mini-llama"
+```
+
+The default prompt is `The capital of France is` with four greedy predictions.
+Use `--prompt` and `--predict` to change them. Each run creates a fresh directory under
+`build-forward/comparisons` with the reference log, raw scores and `report.json`.
+
+- Ref supplies the token IDs for prompt and decode. The final prediction is never fed back.
+- NumPy checks all decoded Q8_0 weights against streamed C++ values for exact equality.
+- PyTorch uses full-sequence causal attention. C++ processes one token at a time with a KV cache.
+- Each pair must have finite scores, matching top-1, maximum absolute error at most 1e-3,
+  mean absolute error at most 1e-4 and cosine similarity at least 0.999999 at every step.
+  The report also records top-5 overlap. A failed comparison returns a nonzero exit status.
+
 # inference
 ```bash
 ./build/mini-llama generate --config models/tiny/model.json --model models/tiny/model.bin -p "hello" -n 16

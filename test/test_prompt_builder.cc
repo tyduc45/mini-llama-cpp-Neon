@@ -131,8 +131,9 @@ bool TemplateLoop() {
 std::string LoadFixture(const std::string &arch, bool with_template) {
   char path[] = "/tmp/mini-llama-template-XXXXXX";
   int fd = mkstemp(path);
-  if (fd < 0)
+  if (fd < 0) {
     throw std::runtime_error("mkstemp");
+  }
   close(fd);
   std::ofstream out(path, std::ios::binary);
   auto number = [&](auto n) {

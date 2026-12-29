@@ -1,4 +1,5 @@
 #include "../include/mini-llama/tensor.h"
+
 #include <cstddef>
 #include <initializer_list>
 #include <stdexcept>
@@ -7,17 +8,18 @@
 namespace mini_llama {
 namespace {
 
-std::string ShapeString(const std::vector<int> &shape) {
+std::string ShapeString(const std::vector<int>& shape) {
   std::string result = "[";
   for (std::size_t axis = 0; axis < shape.size(); ++axis) {
-    if (axis > 0)
+    if (axis > 0) {
       result += ", ";
+    }
     result += std::to_string(shape[axis]);
   }
   return result + "]";
 }
 
-std::size_t CheckedElementCount(const Tensor &tensor, const char *caller) {
+std::size_t CheckedElementCount(const Tensor& tensor, const char* caller) {
   std::size_t count = 1;
   for (std::size_t axis = 0; axis < tensor.shape.size(); ++axis) {
     const int dim = tensor.shape[axis];
@@ -37,8 +39,8 @@ std::size_t CheckedElementCount(const Tensor &tensor, const char *caller) {
   return count;
 }
 
-std::size_t CheckedIndex(const Tensor &tensor, const int *indices,
-                         std::size_t rank, const char *caller) {
+std::size_t CheckedIndex(const Tensor& tensor, const int* indices,
+                         std::size_t rank, const char* caller) {
   if (rank != tensor.shape.size()) {
     throw std::runtime_error(std::string(caller) + ": index count " +
                              std::to_string(rank) + ", expected " +
@@ -63,27 +65,28 @@ std::size_t CheckedIndex(const Tensor &tensor, const int *indices,
   return flat;
 }
 
-std::size_t CheckedIndex(const Tensor &tensor,
+std::size_t CheckedIndex(const Tensor& tensor,
                          std::initializer_list<int> indices,
-                         const char *caller) {
+                         const char* caller) {
   return CheckedIndex(tensor, indices.begin(), indices.size(), caller);
 }
 
-} // namespace
+}  // namespace
 
-Tensor::Tensor(const std::vector<int> &input_shape, float fill)
+Tensor::Tensor(const std::vector<int>& input_shape, float fill)
     : shape(input_shape) {
   data.resize(CheckedElementCount(*this, "Tensor constructor"), fill);
 }
 
-std::size_t Tensor::FlatIndex(const std::vector<int> &indices) const {
+std::size_t Tensor::FlatIndex(const std::vector<int>& indices) const {
   return CheckedIndex(*this, indices.data(), indices.size(),
                       "Tensor::FlatIndex");
 }
 
-void Tensor::ValidateStorage(const char *caller) const {
-  if (!caller)
+void Tensor::ValidateStorage(const char* caller) const {
+  if (!caller) {
     caller = "Tensor";
+  }
   const std::size_t count = CheckedElementCount(*this, caller);
   if (count != data.size()) {
     throw std::runtime_error(
@@ -93,28 +96,28 @@ void Tensor::ValidateStorage(const char *caller) const {
   }
 }
 
-float &Tensor::at(const std::vector<int> &indices) {
+float& Tensor::at(const std::vector<int>& indices) {
   return data[CheckedIndex(*this, indices.data(), indices.size(),
                            "Tensor::at")];
 }
 
-float &Tensor::at1(int i) {
+float& Tensor::at1(int i) {
   return data[CheckedIndex(*this, {i}, "Tensor::at1")];
 }
 
-float &Tensor::at2(int i, int j) {
+float& Tensor::at2(int i, int j) {
   return data[CheckedIndex(*this, {i, j}, "Tensor::at2")];
 }
 
-float &Tensor::at3(int i, int j, int k) {
+float& Tensor::at3(int i, int j, int k) {
   return data[CheckedIndex(*this, {i, j, k}, "Tensor::at3")];
 }
 
-float &Tensor::at4(int i, int j, int k, int w) {
+float& Tensor::at4(int i, int j, int k, int w) {
   return data[CheckedIndex(*this, {i, j, k, w}, "Tensor::at4")];
 }
 
-float Tensor::at(const std::vector<int> &indices) const {
+float Tensor::at(const std::vector<int>& indices) const {
   return data[CheckedIndex(*this, indices.data(), indices.size(),
                            "Tensor::at")];
 }
@@ -143,4 +146,4 @@ Tensor MakeTensor3D(int i, int j, int k, float fill) {
 Tensor MakeTensor4D(int i, int j, int k, int w, float fill) {
   return Tensor({i, j, k, w}, fill);
 }
-} // namespace mini_llama
+}  // namespace mini_llama
