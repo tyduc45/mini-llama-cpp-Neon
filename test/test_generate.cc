@@ -1,3 +1,4 @@
+#include "mini-llama/chat.h"
 #include "mini-llama/generate.h"
 #include "mini-llama/tokenizer.h"
 #include "test_main.h"
@@ -92,8 +93,81 @@ bool InvalidGenerationRequest() {
   return true;
 }
 
+bool ReusePromptAndDecodedTokens() {
+  auto model = AlphabetModel();
+  model.layers[0].wv.OwnedTensor().at2(0, 0) = 1;
+  model.layers[0].wo.OwnedTensor().at2(0, 0) = 3;
+  mini_llama::ChatSession session;
+  const auto first = session.GenerateTurn(model, {'a'}, 2);
+  MINI_LLAMA_ASSERT_EQ(first, Generate(model, {'a'}, 2));
+  MINI_LLAMA_ASSERT_EQ(session.last_reused_tokens, 0);
+  MINI_LLAMA_ASSERT_EQ(session.token_history, std::vector<int>({'a', 'b'}));
+
+  // 第二轮扩容。只有保留首个 a 的 V，下一步才能继续预测 b。
+  const std::vector<int> next{'a', 'b', 'b'};
+  const auto output = session.GenerateTurn(model, next, 3);
+  MINI_LLAMA_ASSERT_EQ(output, Generate(model, next, 3));
+  MINI_LLAMA_ASSERT_EQ(output.front(), 'b');
+  MINI_LLAMA_ASSERT_EQ(session.last_reused_tokens, 2);
+  MINI_LLAMA_ASSERT_EQ(session.total_prompt_tokens, 4);
+  MINI_LLAMA_ASSERT_EQ(session.total_generated_tokens, 5);
+  return true;
+}
+
+bool ReuseStopsAtBranchAndResets() {
+  const auto model = AlphabetModel();
+  mini_llama::ChatSession session;
+  const std::vector<int> a{'a', 'b', 'a'};
+  const std::vector<int> b{'a', 'c', 'a'};
+  session.GenerateTurn(model, a, 1);
+  MINI_LLAMA_ASSERT_EQ(session.GenerateTurn(model, a, 1), Generate(model, a, 1));
+  MINI_LLAMA_ASSERT_EQ(session.last_reused_tokens, 2);
+  MINI_LLAMA_ASSERT_EQ(session.GenerateTurn(model, b, 1), Generate(model, b, 1));
+  MINI_LLAMA_ASSERT_EQ(session.last_reused_tokens, 1);
+  MINI_LLAMA_ASSERT_EQ(session.LongestCachedPrefix(a), 1u);
+  session.GenerateTurn(model, a, 1);
+  MINI_LLAMA_ASSERT_EQ(session.last_reused_tokens, 1);
+
+  session.RecordPrefix(b);
+  MINI_LLAMA_ASSERT_EQ(session.GenerateTurn(model, b, 1), Generate(model, b, 1));
+  MINI_LLAMA_ASSERT_EQ(session.last_reused_tokens, 0);
+
+  const auto other = AlphabetModel();
+  session.GenerateTurn(other, b, 1);
+  MINI_LLAMA_ASSERT_EQ(session.last_reused_tokens, 0);
+  session.Clear();
+  session.GenerateTurn(other, a, 1);
+  MINI_LLAMA_ASSERT_EQ(session.last_reused_tokens, 0);
+  return true;
+}
+
+bool ReuseAfterEosAndFailedForward() {
+  const auto model = AlphabetModel();
+  mini_llama::ChatSession session;
+  const int eos = AsciiTokenizer().eos_id();
+  const auto ids = session.GenerateTurn(model, {'a'}, 6, eos);
+  MINI_LLAMA_ASSERT_EQ(ids, std::vector<int>({'b', 'c', eos}));
+  MINI_LLAMA_ASSERT_EQ(session.token_history, std::vector<int>({'a', 'b', 'c'}));
+  const std::vector<int> next{'a', 'b', 'c', eos, 'b'};
+  MINI_LLAMA_ASSERT_EQ(session.GenerateTurn(model, next, 1), Generate(model, next, 1));
+  MINI_LLAMA_ASSERT_EQ(session.last_reused_tokens, 3);
+  MINI_LLAMA_ASSERT_THROWS_WITH(session.GenerateTurn(model, next, 4),
+                                std::out_of_range, "context window");
+  MINI_LLAMA_ASSERT_TRUE(session.GenerateTurn(model, next, 0).empty());
+  MINI_LLAMA_ASSERT_EQ(session.LongestCachedPrefix(next), next.size());
+
+  MINI_LLAMA_ASSERT_THROWS_WITH(session.GenerateTurn(model, {'a', 'a', -1}, 1),
+                                std::out_of_range, "token id");
+  MINI_LLAMA_ASSERT_EQ(session.GenerateTurn(model, next, 1), Generate(model, next, 1));
+  MINI_LLAMA_ASSERT_EQ(session.last_reused_tokens, 0);
+  return true;
+}
+
 struct GenerateTests {
   GenerateTests() {
+    RegistryTest("reuse_prompt_and_decoded_tokens", ReusePromptAndDecodedTokens);
+    RegistryTest("reuse_branch_and_reset", ReuseStopsAtBranchAndResets);
+    RegistryTest("reuse_eos_and_failed_forward", ReuseAfterEosAndFailedForward);
     RegistryTest("generate_until_eos", GenerateUntilEos);
     RegistryTest("generate_prompt_history", GenerateWithPromptHistory);
     RegistryTest("generate_one_random_sequence", GenerateWithOneRandomSequence);

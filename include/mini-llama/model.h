@@ -1,6 +1,7 @@
 #ifndef INCLUDE_MINI_LLAMA_MODEL_H_
 #define INCLUDE_MINI_LLAMA_MODEL_H_
 
+#include <memory>
 #include <vector>
 
 #include "quantized_tensor.h"
@@ -42,15 +43,20 @@ struct LayerWeights {
   QuantizedTensor w_down;          // [dim, hidden_dim]
 };
 
+namespace cuda {
+struct CudaModel;
+}
+
 struct MiniLlamaModel {
   ModelConfig config;
   QuantizedTensor token_embedding;   // [vocab_size, dim]
   std::vector<LayerWeights> layers;  // [n_layers]
   QuantizedTensor final_norm;        // [dim]
   QuantizedTensor lm_head;           // [vocab_size, dim]
+  std::shared_ptr<const cuda::CudaModel> cuda_weights;
 };
 
-enum class MiniLlamaDeviceType { kCpu };
+enum class MiniLlamaDeviceType { kCpu, kCuda };
 
 // 在 token 循环前准备一次，保留源模型的映射和原始编码。
 MiniLlamaModel PrepareModel(const MiniLlamaModel& src,

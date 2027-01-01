@@ -6,33 +6,11 @@
 #include <unordered_map>
 #include <utility>
 
-#include "../include/mini-llama/gguf.h"
+#include "gguf_metadata.h"
 #include "../include/mini-llama/validation.h"
 
 namespace mini_llama {
 namespace {
-
-const GgufValue* FindMetadata(const GgufContent& file, std::string_view key) {
-  for (const auto& kv : file.metadata) {
-    if (kv.key.View() == key) {
-      return &kv.value;
-    }
-  }
-  return nullptr;
-}
-
-template <class T>
-const T& Metadata(const GgufContent& file, const std::string& key) {
-  const auto* value = FindMetadata(file, key);
-  if (!value) {
-    throw std::runtime_error("missing GGUF metadata " + key);
-  }
-  const auto* result = std::get_if<T>(value);
-  if (!result) {
-    throw std::runtime_error("wrong GGUF metadata type for " + key);
-  }
-  return *result;
-}
 
 int ReadSize(const GgufContent& file, const std::string& key) {
   return validation::PositiveInt(Metadata<uint32_t>(file, key), key);
@@ -159,7 +137,9 @@ LayerWeights LoadLayer(const GgufWeightLoader& weights, const ModelConfig& c,
   return w;
 }
 
-MiniLlamaModel BuildModel(const GgufContent& file) {
+}  // namespace
+
+MiniLlamaModel LoadGgufModel(const GgufContent& file) {
   MiniLlamaModel model;
   model.config = LoadModelConfig(file);
   const auto& c = model.config;
@@ -178,13 +158,11 @@ MiniLlamaModel BuildModel(const GgufContent& file) {
   return model;
 }
 
-}  // namespace
-
 MiniLlamaModel LoadGgufModel(const std::string& path) {
   GgufContent file;
   MapGGufFile(path, file.context);
   InitGgufContent(file);
-  return BuildModel(file);
+  return LoadGgufModel(file);
 }
 
 }  // namespace mini_llama

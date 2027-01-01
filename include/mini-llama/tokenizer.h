@@ -39,8 +39,12 @@ public:
   int unk_id() const override { return 2; }
 };
 
+struct GgufContent;
+
 class BpeTokenizer : public ITokenizer {
 public:
+  static BpeTokenizer FromGguf(const GgufContent& file);
+
   bool Load(const std::string &vocab_path, const std::string &merges_path,
             const std::string &special_path);
 
@@ -59,6 +63,7 @@ public:
   int unk_id() const override { return unk_id_; }
 
 private:
+  bool InitVocabulary();
   using TokenPair = std::pair<std::string, std::string>;
 
   // Vocabulary

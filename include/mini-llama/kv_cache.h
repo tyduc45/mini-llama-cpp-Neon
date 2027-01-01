@@ -12,6 +12,8 @@ public:
     keys = MakeTensor4D(n_layers, max_seq_len, n_kv_heads, head_dim);
     values = MakeTensor4D(n_layers, max_seq_len, n_kv_heads, head_dim);
   }
+  int capacity() const { return keys.shape.at(1); }
+  void Reserve(int positions);
   void Write(int layer, int pos, const Tensor &k, const Tensor &v);
   const float *KeyPtr(int layer, int pos, int kv_head) const;
   const float *ValuePtr(int layer, int pos, int kv_head) const;

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace mini_llama {
 namespace {
@@ -25,6 +26,29 @@ std::size_t HeadOffset(const Tensor &cache, int layer, int pos, int kv_head,
 }
 
 } // namespace
+
+void KVCache::Reserve(int positions) {
+  if (positions <= capacity()) {
+    return;
+  }
+  if (keys.num_dims() != 4 || keys.shape != values.shape) {
+    throw std::runtime_error("KVCache::Reserve expected matching 4D tensors");
+  }
+  keys.ValidateStorage("keys");
+  values.ValidateStorage("values");
+  const auto &shape = keys.shape;
+  KVCache larger(shape[0], positions, shape[2], shape[3]);
+  // 序列长度是第二维，扩容改变层间步长，每层分别搬迁。
+  const auto old_stride = keys.size() / shape[0];
+  const auto new_stride = larger.keys.size() / shape[0];
+  for (int layer = 0; layer < shape[0]; ++layer) {
+    std::copy_n(keys.data.data() + layer * old_stride, old_stride,
+                larger.keys.data.data() + layer * new_stride);
+    std::copy_n(values.data.data() + layer * old_stride, old_stride,
+                larger.values.data.data() + layer * new_stride);
+  }
+  *this = std::move(larger);
+}
 
 void KVCache::Write(int layer, int pos, const Tensor &k, const Tensor &v) {
   const auto offset = HeadOffset(keys, layer, pos, 0, "keys");

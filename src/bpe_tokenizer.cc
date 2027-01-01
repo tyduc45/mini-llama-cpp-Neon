@@ -219,27 +219,6 @@ bool BpeTokenizer::Load(const std::string& vocab_path,
     return false;
   }
 
-  int max_id = 0;
-  for (const auto& [token, id] : vocab_) {
-    if (id < 0 || id == std::numeric_limits<int>::max()) {
-      return false;
-    }
-    max_id = std::max(max_id, id);
-    if (token.size() >= 4 && token.compare(0, 2, "<|") == 0 &&
-        token.compare(token.size() - 2, 2, "|>") == 0) {
-      special_tokens_.emplace_back(token, id);
-    }
-  }
-
-  id_to_token_.resize(max_id + 1);
-  for (const auto& [token, id] : vocab_) {
-    id_to_token_[id] = token;
-  }
-  std::sort(special_tokens_.begin(), special_tokens_.end(),
-            [](const auto& a, const auto& b) {
-              return a.first.size() > b.first.size();
-            });
-
   std::ifstream file(merges_path);
   if (!file.is_open()) {
     return false;
@@ -271,6 +250,31 @@ bool BpeTokenizer::Load(const std::string& vocab_path,
   bos_id_ = get_id("bos_id");
   eos_id_ = get_id("eos_id");
   unk_id_ = get_id("unk_id");
+
+  return InitVocabulary();
+}
+
+bool BpeTokenizer::InitVocabulary() {
+  int max_id = 0;
+  for (const auto& [token, id] : vocab_) {
+    if (id < 0 || id == std::numeric_limits<int>::max()) {
+      return false;
+    }
+    max_id = std::max(max_id, id);
+    if (token.size() >= 4 && token.compare(0, 2, "<|") == 0 &&
+        token.compare(token.size() - 2, 2, "|>") == 0) {
+      special_tokens_.emplace_back(token, id);
+    }
+  }
+
+  id_to_token_.resize(max_id + 1);
+  for (const auto& [token, id] : vocab_) {
+    id_to_token_[id] = token;
+  }
+  std::sort(special_tokens_.begin(), special_tokens_.end(),
+            [](const auto& a, const auto& b) {
+              return a.first.size() > b.first.size();
+            });
 
   // GPT-2 字节映射保留可见字符，其余字节依次映射到 U+0100 起的码点。
   b2u_.resize(256);

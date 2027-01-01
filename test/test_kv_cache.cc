@@ -66,6 +66,27 @@ bool WritePreservesOtherPositions() {
   return true;
 }
 
+bool GrowPreservesEachLayer() {
+  KVCache cache(2, 2, 2, 3);
+  for (int layer = 0; layer < 2; ++layer) {
+    for (int pos = 0; pos < 2; ++pos) {
+      const float x = 1 + layer * 2 + pos;
+      cache.Write(layer, pos, Tensor({2, 3}, x), Tensor({2, 3}, -x));
+    }
+  }
+  cache.Reserve(5);
+  cache.Reserve(3);
+  MINI_LLAMA_ASSERT_EQ(cache.capacity(), 5);
+  for (int layer = 0; layer < 2; ++layer) {
+    for (int pos = 0; pos < 5; ++pos) {
+      const float x = pos < 2 ? 1 + layer * 2 + pos : 0;
+      MINI_LLAMA_ASSERT_EQ(cache.KeyPtr(layer, pos, 1)[2], x);
+      MINI_LLAMA_ASSERT_EQ(cache.ValuePtr(layer, pos, 0)[0], -x);
+    }
+  }
+  return true;
+}
+
 bool RejectBadIndices() {
   KVCache cache(1, 2, 1, 2);
   Tensor t({1, 2});
@@ -119,6 +140,7 @@ bool RejectInvalidStorage() {
   MINI_LLAMA_ASSERT_EQ(cache.ValuePtr(0, 1, 0)[1], 2.0f);
 
   cache.values.data.clear();
+  MINI_LLAMA_ASSERT_THROWS_WITH(cache.Reserve(4), std::runtime_error, "storage");
   MINI_LLAMA_ASSERT_THROWS_WITH(cache.ValuePtr(0, 1, 0), std::runtime_error,
                                 "storage");
   MINI_LLAMA_ASSERT_THROWS_WITH(cache.Write(0, 1, k, k), std::runtime_error,
@@ -130,6 +152,7 @@ bool RejectInvalidStorage() {
 
 struct KVCacheTestRegistrar {
   KVCacheTestRegistrar() {
+    RegistryTest("kv_cache_grow_preserves_layers", GrowPreservesEachLayer);
     RegistryTest("kv_cache_constructs_expected_storage_shape", StorageShape);
     RegistryTest("kv_cache_write_and_ptr_readback", WriteAndReadHeads);
     RegistryTest("kv_cache_write_preserves_other_positions", WritePreservesOtherPositions);

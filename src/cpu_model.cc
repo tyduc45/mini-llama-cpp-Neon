@@ -2,6 +2,10 @@
 
 #include "../include/mini-llama/model.h"
 
+#ifdef MINI_LLAMA_USE_CUDA
+#include "mini-llama/cuda/model.h"
+#endif
+
 namespace mini_llama {
 namespace {
 
@@ -43,6 +47,16 @@ MiniLlamaModel PrepareModel(const MiniLlamaModel& src,
   switch (device) {
     case MiniLlamaDeviceType::kCpu:
       return PrepareCpuModel(src);
+    case MiniLlamaDeviceType::kCuda: {
+#ifdef MINI_LLAMA_USE_CUDA
+      MiniLlamaModel model;
+      model.config = src.config;
+      model.cuda_weights = std::make_shared<cuda::CudaModel>(src);
+      return model;
+#else
+      throw std::runtime_error("CUDA backend was not built. Set -DMINI_LLAMA_CUDA=ON");
+#endif
+    }
   }
   throw std::invalid_argument("unsupported model device");
 }

@@ -7,8 +7,11 @@
 
 namespace mini_llama {
 
+struct GgufContent;
+
 // 每个权重共享只读映射的所有权，保留 GGUF 文件中的存储格式。
 MiniLlamaModel LoadGgufModel(const std::string& path);
+MiniLlamaModel LoadGgufModel(const GgufContent& file);
 
 }  // namespace mini_llama
 

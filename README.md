@@ -1,5 +1,112 @@
 # mini-llama-cpp-Neon
 
+## 如何在 WSL 里用 CUDA 对话？
+
+```bash
+export PATH=/usr/local/cuda/bin:$PATH
+cmake -S . -B build-cuda -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+  -DMINI_LLAMA_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=89
+cmake --build build-cuda -j8
+./chat
+```
+
+- 本机 RTX 4070 使用架构 89。需要支持异步显存分配的 CUDA 设备。
+- `./chat` 默认读取相邻 ref 目录的 Qwen2-0.5B-Instruct Q8_0 模型。
+  可以通过 `MINI_LLAMA_MODEL` 指定其他使用 Qwen2 分词器和聊天模板的 GGUF。
+- 交互模式逐 token 输出，每轮默认最多生成 256 个 token。
+  输入 `/clear` 清空对话和 KV，输入 `/exit` 退出。用 `./chat -n 512` 调整上限。
+- 原始程序默认使用 CPU，指定 `--device cuda` 启用 GPU。
+  加 `--tokens` 可以检查每轮复用的 token 数量。
+
+```bash
+model=../mini-llama-ref/mini-llama-cpp/models/chat/Qwen2-0.5B-Instruct-Q8_0.gguf
+./build-cuda/mini-llama run "$model" --device cuda --tokens
+./build-cuda/mini-llama generate --model "$model" --device cuda -p "Hello" -n 16
+```
+
+## 如何调整采样参数？
+
+```bash
+./chat --help
+./chat --temperature 0.7 --top-k 20 --seed 42
+./build-cuda/mini-llama generate --model "$model" --backend cuda \
+  --prompt "Hello" --n-predict 32 --temperature 0.7 --top-k 20 --seed 42
+```
+
+- `run` 和 `generate` 共用采样参数。`--temperature` 默认为 0，使用贪心采样。
+  想随机采样时设为正数，例如 0.7。
+- `--top-k` 限制参与采样的候选数量。默认 0 保留整个词表，1 始终选最高分。
+- `--seed` 默认为 0，表示随机种子。非零值让每轮从指定种子开始采样。
+  `/clear` 清空历史，保留启动时传入的采样参数。
+- `--backend` 与 `--device` 都接受 `cpu` 和 `cuda`。
+  `--prompt`、`--n-predict` 分别与 `-p`、`-n` 等价。
+
+## 如何给命令行添加新参数？
+
+```cpp
+void RegisterSamplingArgs(ArgumentParser& parser, SamplingParams& params) {
+  parser.add_argument("--temperature", params.temperature)
+      .min(0.0f)
+      .help("Sampling temperature (default 0 = greedy)");
+  parser.add_argument("--top-k", params.top_k)
+      .min(0)
+      .help("Candidate count (default 0 = all, 1 = greedy)");
+  parser.add_argument("--seed", params.seed)
+      .help("Random seed (default 0 = random)");
+}
+```
+
+- `add_argument` 通过引用绑定已初始化的字段，字段初值就是默认值。
+  绑定对象要存活到 `parse_args` 结束。
+- `add_subcommand` 为每个命令单独注册参数，`add_positional` 注册必填位置参数。
+  `parse_args` 只将选中命令的参数写回配置，打印帮助时返回 `false`。
+- `src/main.cc` 负责注册和传递配置，`src/sampler.cc` 负责采样。
+
+## 如何验证 CUDA 推理？
+
+```bash
+ctest --test-dir build-cuda --output-on-failure
+compute-sanitizer --tool memcheck --leak-check full --error-exitcode 2 \
+  ./build-cuda/test/cuda_tests
+cmake --build build-cuda --target verify_cuda_forward -j8
+./build-cuda/test/verify_cuda_forward "$model" 151644 8948 198 2610 525 264
+```
+
+- `cuda_tests` 覆盖显存所有权、权重解码、多头注意力、缓存扩容和会话复用。
+- `verify_cuda_forward` 比较每个位置的整份词表分数，检查首选 token、
+  最大绝对误差、平均绝对误差和余弦相似度。任一位置不达标就返回失败。
+
+## 如何给已有的量化布局增加 CUDA 算子？
+
+给定 Q8_0 权重，线性层和词嵌入都需要将同一行中的某个元素还原成浮点值。
+`Decode` 本质上就是给定行首地址和逻辑列号，读取并还原一个权重的函数。
+
+```cpp
+struct Q80 {
+  using Block = BlockQ80;
+  static constexpr int kElements = Block::kElements;
+
+  __device__ static float Decode(const Block* row, int i) {
+    const Block& block = row[i / kElements];
+    const float scale = __half2float(__ushort_as_half(block.scale));
+    return scale * block.weights[i % kElements];
+  }
+};
+
+QuantOps MakeOps_q8_0() {
+  return {GgmlType::kQ8_0, LaunchLinear<Q80>, LaunchReadRow<Q80>};
+}
+```
+
+- 当前 CUDA 矩阵支持 F32 和 Q8_0。`CudaQuantizedTensor` 按原始字节上传，
+  `CudaTensor` 保存 FP32 激活值。`CudaKVCache` 持有两个四维的 `CudaTensor`。
+- 对于加载器已经认识的布局，参照 `src/cuda/quant/q8_0.cu` 新建
+  `src/cuda/quant/<name>.cu`，复用 `quantized_block.h` 中的块并实现 `Decode`。
+- 在同一文件定义 `MakeOps_<name>()`，返回对应的编码、线性层和读行函数。
+  CMake 按文件名生成工厂调用。重建后，静态库会链接新格式。
+- `src/cuda/forward.cc` 保留整层计算顺序。权重格式由 `ops.cc` 分发，
+  缓存写入和 Attention 都使用投影后的浮点值。
+
 # preconditions
 - linux
 ```bash
@@ -97,14 +204,32 @@ Use `--prompt` and `--predict` to change them. Each run creates a fresh director
   mean absolute error at most 1e-4 and cosine similarity at least 0.999999 at every step.
   The report also records top-5 overlap. A failed comparison returns a nonzero exit status.
 
-# inference
+# How do I run Qwen2 on the CPU?
+
+Use a Qwen2 GGUF with embedded GPT-2 BPE tokens and merges. The example uses the
+local Q8_0 model from the comparison above. Adjust the model path if needed.
+
 ```bash
-./build/mini-llama generate --config models/tiny/model.json --model models/tiny/model.bin -p "hello" -n 16
+cmake -S . -B build-inference -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build-inference -j8
+ref=../mini-llama-ref/mini-llama-cpp
+model="$ref/models/chat/Qwen2-0.5B-Instruct-Q8_0.gguf"
+./build-inference/mini-llama run "$model" -p "法国的首都是哪里？只回答城市名。" -n 16
 ```
 
-# terminal mode
+- `run` applies the model's chat template. Omit `-p` for interactive chat and press
+  Ctrl+D to exit. The session re-encodes the conversation and uses a radix tree to
+  match the token IDs against the current KV cache. Only the unmatched suffix runs
+  through the model. A full match replays the last token to recover its logits.
+- With `run --tokens`, `reused` counts skipped prompt tokens and `prefill` counts
+  the remaining prompt tokens. The final sampled token enters the cache only when
+  the next turn feeds it back. Editing history replaces the old branch in the cache.
+- `generate` continues the raw text. Both commands default to greedy sampling and stop at
+  the end-of-sequence token or after `-n` new tokens. Add `--tokens` to print IDs to stderr.
+
 ```bash
-./build/mini-llama run models/chat/Qwen2-0-0.5B-Instruct-Q8-0.gguf -n 8
+./build-inference/mini-llama run "$model" -n 32 --tokens
+./build-inference/mini-llama generate --model "$model" -p "The capital of France is" -n 4 --tokens
 ```
 
 # Unit tests

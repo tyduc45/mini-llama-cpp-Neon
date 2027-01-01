@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd -- "$(dirname -- "$0")" && pwd)"
+model_dir="$root/../mini-llama-ref/mini-llama-cpp/models/chat"
+model="${MINI_LLAMA_MODEL:-$model_dir/Qwen2-0.5B-Instruct-Q8_0.gguf}"
+if [[ ! -x "$root/build-cuda/mini-llama" ]]; then
+  echo "Build the CUDA target first. See README.md." >&2
+  exit 1
+fi
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+  exec "$root/build-cuda/mini-llama" run --help
+fi
+if [[ ! -r "$model" ]]; then
+  echo "Set MINI_LLAMA_MODEL to a readable Qwen2 GGUF file." >&2
+  exit 1
+fi
+exec "$root/build-cuda/mini-llama" run "$model" --device cuda "$@"

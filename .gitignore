@@ -3,6 +3,7 @@
 !/.gitignore
 !/.clang-format
 !/CMakeLists.txt
+!/chat
 !/test/CMakeLists.txt
 !/*.md
 !/LICENSE
@@ -23,6 +24,9 @@
 !*.c
 !*.cc
 !*.cpp
+!*.cu
+!*.cuh
+!/src/cuda/CMakeLists.txt
 !*.cxx
 !*.h
 !*.hh
