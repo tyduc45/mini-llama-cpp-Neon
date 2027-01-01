@@ -24,6 +24,15 @@ model=../mini-llama-ref/mini-llama-cpp/models/chat/Qwen2-0.5B-Instruct-Q8_0.gguf
 ./build-cuda/mini-llama generate --model "$model" --device cuda -p "Hello" -n 16
 ```
 
+## 如何让 clangd 找到 CUDA 头文件？
+
+- 在 WSL 中执行上面的 CMake 配置命令，生成 `build-cuda/compile_commands.json`。
+  项目根目录的 `.clangd` 从这里读取头文件路径和编译宏。
+- 如果只构建 CPU 或改用了其他构建目录，把 `.clangd` 中的
+  `CompilationDatabase` 指向对应目录。
+- 在 VS Code 中选择与 CUDA Toolkit 兼容的 clangd，然后执行
+  `clangd: Restart language server` 重新加载配置。
+
 ## 如何调整采样参数？
 
 ```bash

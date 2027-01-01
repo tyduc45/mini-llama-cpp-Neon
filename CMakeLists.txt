@@ -1,9 +1,13 @@
 cmake_minimum_required(VERSION 3.18)
 project(mini_llama_cpp LANGUAGES CXX)
 
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 option(MINI_LLAMA_CUDA "Build the CUDA inference backend" OFF)
 if(MINI_LLAMA_CUDA)
     enable_language(CUDA)
+    # Keep include paths visible to clangd instead of hiding them in an nvcc .rsp file.
+    set(CMAKE_CUDA_USE_RESPONSE_FILE_FOR_INCLUDES OFF)
 endif()
 
 if(NOT MSVC)

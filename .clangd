@@ -1,0 +1,10 @@
+CompileFlags:
+  CompilationDatabase: build-cuda
+
+---
+If:
+  PathMatch: .*\.cu(h)?
+CompileFlags:
+  # nvcc 用于转发参数和生成设备代码的选项不适用于 clangd。
+  Remove: [-forward-unknown-to-host-compiler, '--generate-code=*']
+  Add: [--cuda-host-only]

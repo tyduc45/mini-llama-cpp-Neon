@@ -2,6 +2,7 @@
 *
 !/.gitignore
 !/.clang-format
+!/.clangd
 !/CMakeLists.txt
 !/chat
 !/test/CMakeLists.txt
