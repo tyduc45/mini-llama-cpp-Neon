@@ -1,54 +1,37 @@
-// Copyright (c) 2026 yus3nable
-// SPDX-License-Identifier: MIT
+#include "mini-llama/chat.h"
 
-#include "../include/mini-llama/chat.h"
+#include <sstream>
+#include <stdexcept>
 
-#include <cstddef>
-#include <string>
-#include <vector>
+#include "mini-llama/argument_parser.h"
 
 namespace mini_llama {
 
-void ChatSession::Clear() {
-  messages.clear();
-  token_history.clear();
-  prefix_cache.Clear();
-  kv_cache_.reset();
-#ifdef MINI_LLAMA_USE_CUDA
-  cuda_kv_cache_.reset();
-#endif
-  cached_model_ = nullptr;
-  last_reused_tokens = 0;
-  total_prompt_tokens = 0;
-  total_generated_tokens = 0;
-  total_time_ms = 0.0;
+void RegisterSamplingArgs(ArgumentParser& parser, SamplingParams& params) {
+  parser.add_argument("--temperature", params.temperature)
+      .min(0.0f)
+      .help("Sampling temperature (default 0 = greedy)");
+  parser.add_argument("--top-k", params.top_k)
+      .min(0)
+      .help("Candidate count (default 0 = all, 1 = greedy)");
+  parser.add_argument("--seed", params.seed)
+      .help("Random seed (default 0 = random)");
 }
 
-void ChatSession::AddMessage(const std::string& role,
-                             const std::string& content) {
-  messages.push_back({role, content});
-}
-
-void ChatSession::RecordTurn(int prompt_tokens, int generated_tokens,
-                             double time_ms) {
-  total_prompt_tokens += prompt_tokens;
-  total_generated_tokens += generated_tokens;
-  total_time_ms += time_ms;
-}
-
-void ChatSession::SetTokenHistory(const std::vector<int>& tokens) {
-  token_history = tokens;
-}
-
-void ChatSession::AppendToken(int token) { token_history.push_back(token); }
-
-void ChatSession::RecordPrefix(const std::vector<int>& tokens) {
-  prefix_cache.Insert(tokens);
-}
-
-std::size_t ChatSession::LongestCachedPrefix(
-    const std::vector<int>& tokens) const {
-  return prefix_cache.LongestPrefix(tokens);
+bool ParseSamplingUpdate(const std::string& line, SamplingParams& params) {
+  std::istringstream input(line);
+  std::string command, key, value, extra;
+  if (!(input >> command >> key >> value) || command != "/set" || input >> extra) {
+    throw std::invalid_argument("Usage: /set temperature|top_k|seed <value>");
+  }
+  if (key == "top_k") {
+    key = "top-k";
+  }
+  ArgumentParser parser("/set");
+  RegisterSamplingArgs(parser, params);
+  const auto option = "--" + key;
+  const char* args[] = {"/set", option.c_str(), value.c_str()};
+  return parser.parse_args(3, args);
 }
 
 }  // namespace mini_llama

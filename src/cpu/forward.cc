@@ -1,4 +1,4 @@
-#include "../include/mini-llama/forward.h"
+#include "mini-llama/cpu/forward.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,9 +8,9 @@
 #include <stdexcept>
 #include <string>
 
-#include "../include/mini-llama/ops.h"
-#include "../include/mini-llama/thread_pool.h"
-#include "../include/mini-llama/validation.h"
+#include "mini-llama/cpu/ops.h"
+#include "mini-llama/cpu/thread_pool.h"
+#include "mini-llama/validation.h"
 
 namespace mini_llama {
 
@@ -83,7 +83,7 @@ void RequireShape(const QuantizedTensor& weight,
   weight.ValidateStorage();
 }
 
-void ValidateLayer(const Tensor& x, const LayerWeights& w,
+void ValidateLayer(const Tensor& x, const CpuLayerWeights& w,
                    const ModelConfig& c) {
   if (c.dim <= 0 || c.hidden_dim <= 0 || c.head_dim <= 0 ||
       c.head_dim % 2 != 0 || c.n_heads <= 0 || c.n_kv_heads <= 0 ||
@@ -117,27 +117,27 @@ void AddInPlace(Tensor& out, const Tensor& delta) {
   }
 }
 
-Tensor ProjectHeads(const Tensor& h, const QuantizedTensor& weight,
-                    const QuantizedTensor& bias, int heads, int head_dim) {
-  Tensor projected = Linear(h, weight.OwnedTensor());
-  if (!bias.Empty()) {
+Tensor ProjectHeads(const Tensor& h, const Tensor& weight,
+                    const Tensor& bias, int heads, int head_dim) {
+  Tensor projected = Linear(h, weight);
+  if (!bias.shape.empty() || !bias.data.empty()) {
     RequireShape(bias, {heads * head_dim}, "QKV bias");
-    AddInPlace(projected, bias.OwnedTensor());
+    AddInPlace(projected, bias);
   }
   // Linear 的输出按头连续存放，分头只需修改形状。
   projected.shape = {heads, head_dim};
   return projected;
 }
 
-Tensor FfnForward(const Tensor& h, const LayerWeights& w) {
-  const Tensor gate = Linear(h, w.w_gate.OwnedTensor());
-  const Tensor up = Linear(h, w.w_up.OwnedTensor());
-  return Linear(SwiGlu(gate, up), w.w_down.OwnedTensor());
+Tensor FfnForward(const Tensor& h, const CpuLayerWeights& w) {
+  const Tensor gate = Linear(h, w.w_gate);
+  const Tensor up = Linear(h, w.w_up);
+  return Linear(SwiGlu(gate, up), w.w_down);
 }
 
 }  // namespace
 
-Tensor ForwardLayer(const Tensor& x, const LayerWeights& w,
+Tensor ForwardLayer(const Tensor& x, const CpuLayerWeights& w,
                     const ModelConfig& c, int pos, int layer,
                     KVCache& kv_cache) {
   if (layer < 0 || layer >= c.n_layers || pos < 0 || pos >= c.max_seq_len) {
@@ -145,35 +145,35 @@ Tensor ForwardLayer(const Tensor& x, const LayerWeights& w,
   }
   ValidateLayer(x, w, c);
 
-  // attention projection calculate q k v
-  const Tensor h = RmsNorm(x, w.attention_norm.OwnedTensor(), c.rms_norm_eps);
+  const Tensor h = RmsNorm(x, w.attention_norm, c.rms_norm_eps);
   Tensor q = ProjectHeads(h, w.wq, w.bq, c.n_heads, c.head_dim);
   Tensor k = ProjectHeads(h, w.wk, w.bk, c.n_kv_heads, c.head_dim);
   const Tensor v = ProjectHeads(h, w.wv, w.bv, c.n_kv_heads, c.head_dim);
   Rope(q, k, pos, c.rope_theta, c.rope_type);
 
-  // attention calculation
   Tensor attn = AttentionForward(q, k, v, pos, layer, kv_cache);
   attn.shape = {c.n_heads * c.head_dim};
-  Tensor x_attn = Linear(attn, w.wo.OwnedTensor());
+  Tensor x_attn = Linear(attn, w.wo);
   AddInPlace(x_attn, x);
 
-  // nural network calculation
-  const Tensor h2 = RmsNorm(x_attn, w.ffn_norm.OwnedTensor(), c.rms_norm_eps);
+  const Tensor h2 = RmsNorm(x_attn, w.ffn_norm, c.rms_norm_eps);
   Tensor out = FfnForward(h2, w);
   AddInPlace(out, x_attn);
   return out;
 }
 
-Tensor ForwardToken(const MiniLlamaModel& model, int token, int pos,
-                    KVCache& kv_cache) {
-  const ModelConfig& c = model.config;
-  if (token < 0 || token >= c.vocab_size) {
-    throw std::out_of_range("ForwardToken: token id out of range");
+Tensor ForwardBatch(const MiniLlamaModel& model, const std::vector<int>& tokens,
+                    int start_pos, KVCache& kv_cache) {
+  if (tokens.empty()) {
+    throw std::invalid_argument("ForwardBatch: empty batch");
   }
-  if (pos < 0 || pos >= c.max_seq_len) {
-    throw std::out_of_range("ForwardToken: position out of range");
+  const auto& c = model.config;
+  const int limit = c.max_seq_len;
+  if (start_pos < 0 || start_pos >= limit ||
+      tokens.size() > static_cast<std::size_t>(limit - start_pos)) {
+    throw std::out_of_range("ForwardBatch: positions exceed context window");
   }
+
   if (c.n_layers <= 0 ||
       model.layers.size() != static_cast<std::size_t>(c.n_layers)) {
     throw std::invalid_argument("ForwardToken: invalid layer count");
@@ -182,31 +182,26 @@ Tensor ForwardToken(const MiniLlamaModel& model, int token, int pos,
   RequireShape(model.final_norm, {c.dim}, "final_norm");
   RequireShape(model.lm_head, {c.vocab_size, c.dim}, "lm_head");
 
-  Tensor x = model.token_embedding.ReadRow(token);
-  for (int layer = 0; layer < c.n_layers; ++layer) {
-    x = ForwardLayer(x, model.layers[layer], c, pos, layer, kv_cache);
-  }
-  const auto h = RmsNorm(x, model.final_norm.OwnedTensor(), c.rms_norm_eps);
-  return Linear(h, model.lm_head.OwnedTensor());
-}
-
-Tensor ForwardBatch(const MiniLlamaModel& model, const std::vector<int>& tokens,
-                    int start_pos, KVCache& kv_cache) {
-  if (tokens.empty()) {
-    throw std::invalid_argument("ForwardBatch: empty batch");
-  }
-  const int limit = model.config.max_seq_len;
-  if (start_pos < 0 || start_pos >= limit ||
-      tokens.size() > static_cast<std::size_t>(limit - start_pos)) {
-    throw std::out_of_range("ForwardBatch: positions exceed context window");
-  }
-
-  Tensor logits;
+  // 中间位置仅建立 KV，词表投影只需最后一个位置。
+  Tensor x;
   int pos = start_pos;
   for (int token : tokens) {
-    logits = ForwardToken(model, token, pos++, kv_cache);
+    if (token < 0 || token >= c.vocab_size) {
+      throw std::out_of_range("ForwardBatch: token id out of range");
+    }
+    x = model.token_embedding.ReadRow(token);
+    for (int layer = 0; layer < c.n_layers; ++layer) {
+      x = ForwardLayer(x, model.layers[layer], c, pos, layer, kv_cache);
+    }
+    ++pos;
   }
-  return logits;
+  const auto h = RmsNorm(x, model.final_norm, c.rms_norm_eps);
+  return Linear(h, model.lm_head);
+}
+
+Tensor ForwardToken(const MiniLlamaModel& model, int token, int pos,
+                    KVCache& kv_cache) {
+  return ForwardBatch(model, {token}, pos, kv_cache);
 }
 
 }  // namespace mini_llama

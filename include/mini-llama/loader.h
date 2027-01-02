@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-#include "./model.h"
+#include "model_weights.h"
 
 namespace mini_llama {
 struct TensorInfo {
@@ -39,7 +39,7 @@ struct ModelManifest {
 ModelManifest ParseManifest(const std::string &config_path);
 
 // Load model weights by looking up tensors in the manifest by name.
-MiniLlamaModel LoadModel(const std::string &config_path,
+ModelWeights LoadModel(const std::string &config_path,
                          const std::string &weights_path);
 
 // Inspect and print model metadata without loading weights.

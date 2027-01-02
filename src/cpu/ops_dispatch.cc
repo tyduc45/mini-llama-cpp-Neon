@@ -1,5 +1,5 @@
-#include "../include/mini-llama/ops_dispatch.h"
-#include "../include/mini-llama/ops_optimized.h"
+#include "mini-llama/cpu/ops_dispatch.h"
+#include "mini-llama/cpu/ops_optimized.h"
 
 #include <stdexcept>
 #include <string>

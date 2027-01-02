@@ -13,7 +13,7 @@ namespace {
 using Weights = std::map<std::string, const QuantizedTensor*>;
 
 // 从模型字段反查文件名，独立于 Loader 的查找和绑定过程。
-Weights ModelWeights(const MiniLlamaModel& model, bool tied) {
+Weights CollectWeights(const ModelWeights& model, bool tied) {
   Weights weights{{"token_embd.weight", &model.token_embedding},
                   {"output_norm.weight", &model.final_norm}};
   if (tied) {
@@ -89,7 +89,7 @@ void VerifyModel(const std::string& path, bool dump_q8) {
   const bool tied = std::none_of(infos.begin(), infos.end(), [](const auto& t) {
     return t.key.View() == "output.weight";
   });
-  auto weights = ModelWeights(model, tied);
+  auto weights = CollectWeights(model, tied);
   uint64_t bytes = 0, elements = 0;
   std::size_t quantized = 0;
   std::uintptr_t base = 0;

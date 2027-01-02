@@ -10,7 +10,6 @@
 #include <utility>
 #include <vector>
 
-#include "./tensor.h"
 
 namespace mini_llama {
 class ITokenizer {

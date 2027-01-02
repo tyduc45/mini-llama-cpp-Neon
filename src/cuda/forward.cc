@@ -10,10 +10,7 @@ namespace {
 
 CudaTensor ProjectHeads(const CudaTensor& h, const CudaQuantizedTensor& weight,
                         const CudaTensor& bias, int heads, int dim) {
-  auto projected = Linear(h, weight);
-  if (bias.size()) {
-    AddInPlace(projected, bias);
-  }
+  auto projected = Linear(h, weight, bias.size() ? &bias : nullptr);
   projected.Reshape({heads, dim});
   return projected;
 }
@@ -29,23 +26,12 @@ CudaTensor ForwardLayer(const CudaTensor& x, const CudaLayerWeights& w,
   cache.Write(layer, pos, k, v);
   auto attn = Attention(q, cache, layer, pos);
   attn.Reshape({c.n_heads * c.head_dim});
-  auto residual = Linear(attn, w.wo);
-  AddInPlace(residual, x);
+  auto residual = Linear(attn, w.wo, &x);
 
   auto h2 = RmsNorm(residual, w.ffn_norm, c.rms_norm_eps);
   auto gate = Linear(h2, w.w_gate);
   auto up = Linear(h2, w.w_up);
-  auto out = Linear(SwiGlu(gate, up), w.w_down);
-  AddInPlace(out, residual);
-  return out;
-}
-
-CudaTensor HiddenState(const CudaModel& model, int token, int pos, CudaKVCache& cache) {
-  auto x = ReadRow(model.token_embedding, token);
-  for (int layer = 0; layer < model.config.n_layers; ++layer) {
-    x = ForwardLayer(x, model.layers[layer], model.config, pos, layer, cache);
-  }
-  return x;
+  return Linear(SwiGlu(gate, up), w.w_down, &residual);
 }
 
 }  // namespace
@@ -62,7 +48,11 @@ Tensor ForwardBatch(const CudaModel& model, const std::vector<int>& tokens,
   CudaTensor x;
   int pos = start_pos;
   for (int token : tokens) {
-    x = HiddenState(model, token, pos++, cache);
+    x = ReadRow(model.token_embedding, token);
+    for (int layer = 0; layer < model.config.n_layers; ++layer) {
+      x = ForwardLayer(x, model.layers[layer], model.config, pos, layer, cache);
+    }
+    ++pos;
   }
   auto h = RmsNorm(x, model.final_norm, model.config.rms_norm_eps);
   const auto& head = model.lm_head ? *model.lm_head : model.token_embedding;

@@ -3,7 +3,7 @@
 
 #include <random>
 
-#include "tensor.h"
+#include "host_tensor.h"
 
 namespace mini_llama {
 

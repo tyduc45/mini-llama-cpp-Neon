@@ -1,4 +1,4 @@
-#include "../include/mini-llama/tensor.h"
+#include "mini-llama/host_tensor.h"
 
 #include <cstddef>
 #include <initializer_list>
@@ -138,12 +138,4 @@ float Tensor::at4(int i, int j, int k, int w) const {
   return data[CheckedIndex(*this, {i, j, k, w}, "Tensor::at4")];
 }
 
-Tensor MakeTensor1D(int i, float fill) { return Tensor({i}, fill); }
-Tensor MakeTensor2D(int i, int j, float fill) { return Tensor({i, j}, fill); }
-Tensor MakeTensor3D(int i, int j, int k, float fill) {
-  return Tensor({i, j, k}, fill);
-}
-Tensor MakeTensor4D(int i, int j, int k, int w, float fill) {
-  return Tensor({i, j, k, w}, fill);
-}
 }  // namespace mini_llama

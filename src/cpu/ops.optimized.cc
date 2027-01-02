@@ -1,5 +1,7 @@
-#include "../include/mini-llama/ops_optimized.h"
-#include "../include/mini-llama/thread_pool.h"
+#include <algorithm>
+
+#include "mini-llama/cpu/ops_optimized.h"
+#include "mini-llama/cpu/thread_pool.h"
 
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
 #include <arm_neon.h>
@@ -169,12 +171,17 @@ Tensor LinearThreadedSimd(const Tensor& x, const Tensor& weight) {
   Tensor result(is_1d ? std::vector<int>{out_features}
                       : std::vector<int>{1, out_features},
                 0.0f);
-  parallel_for(0, out_features, [&](int j) {
-    result.data[j] = DotSimd(x.data.data(),
-                             weight.data.data() + j * in_features, in_features);
+  // 窄投影的每个输出只算一次点积，避免给线程池提交大量小任务。
+  auto& pool = GetThreadPool();
+  const int chunk = std::max(64, (out_features - 1) / (4 * pool.Size()) + 1);
+  parallel_for_chunks(pool, 0, out_features, chunk, [&](int first, int count) {
+    for (int j = first; j < first + count; ++j) {
+      result.data[j] = DotSimd(x.data.data(),
+                               weight.data.data() + j * in_features, in_features);
 #ifdef MINI_LLAMA_TEST_WORKERS
-    RecordOutputWorker(j);
+      RecordOutputWorker(j);
 #endif
+    }
   });
   return result;
 }

@@ -1,12 +1,13 @@
 #pragma once
 
 #include "kv_cache.h"
-#include "mini-llama/model.h"
+#include "mini-llama/model_config.h"
 #include "quantized_tensor.h"
 
 namespace mini_llama::cuda {
 
-CudaTensor Linear(const CudaTensor& x, const CudaQuantizedTensor& weight);
+CudaTensor Linear(const CudaTensor& x, const CudaQuantizedTensor& weight,
+                  const CudaTensor* add = nullptr);
 CudaTensor ReadRow(const CudaQuantizedTensor& weight, int row);
 CudaTensor RmsNorm(const CudaTensor& x, const CudaTensor& weight, float eps);
 void AddInPlace(CudaTensor& x, const CudaTensor& delta);

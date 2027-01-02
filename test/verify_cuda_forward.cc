@@ -3,10 +3,10 @@
 #include <iostream>
 #include <stdexcept>
 
-#include "mini-llama/cuda/forward.h"
-#include "mini-llama/forward.h"
+#include "mini-llama/cpu/backend.h"
+#include "mini-llama/cuda/backend.h"
 #include "mini-llama/gguf_loader.h"
-#include "mini-llama/ops.h"
+#include "mini-llama/cpu/ops.h"
 
 int main(int argc, char** argv) {
   using namespace mini_llama;
@@ -16,15 +16,15 @@ int main(int argc, char** argv) {
   }
   try {
     const auto weights = LoadGgufModel(argv[1]);
-    const auto cpu = PrepareModel(weights, MiniLlamaDeviceType::kCpu);
-    const auto gpu = PrepareModel(weights, MiniLlamaDeviceType::kCuda);
+    const auto cpu = CpuBackend::Prepare(weights);
+    const auto gpu = CudaBackend::Prepare(weights);
     const auto& c = cpu.config;
     KVCache host(c.n_layers, argc - 2, c.n_kv_heads, c.head_dim);
     cuda::CudaKVCache device(c.n_layers, argc - 2, c.n_kv_heads, c.head_dim);
     for (int pos = 0; pos < argc - 2; ++pos) {
       const int token = std::stoi(argv[pos + 2]);
       const auto a = ForwardToken(cpu, token, pos, host);
-      const auto b = cuda::ForwardToken(*gpu.cuda_weights, token, pos, device);
+      const auto b = cuda::ForwardToken(gpu, token, pos, device);
       if (a.shape != b.shape) {
         throw std::runtime_error("logit shape mismatch");
       }

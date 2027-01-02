@@ -2,11 +2,11 @@
 #define TESTS_TEST_NAMES_H_
 
 #include "mini-llama/gguf.h"
-#include "mini-llama/ops.h"
-#include "mini-llama/ops_dispatch.h"
-#include "mini-llama/ops_optimized.h"
-#include "mini-llama/tensor.h"
-#include "mini-llama/thread_pool.h"
+#include "mini-llama/cpu/ops.h"
+#include "mini-llama/cpu/ops_dispatch.h"
+#include "mini-llama/cpu/ops_optimized.h"
+#include "mini-llama/cpu/tensor.h"
+#include "mini-llama/cpu/thread_pool.h"
 #include "mini-llama/tokenizer.h"
 
 using mini_llama::AsciiTokenizer;

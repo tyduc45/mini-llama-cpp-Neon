@@ -1,10 +1,10 @@
-#include "../include/mini-llama/ops.h"
+#include "mini-llama/cpu/ops.h"
 
 #include <cmath>
 #include <stdexcept>
 
-#include "../include/mini-llama/ops_dispatch.h"
-#include "../include/mini-llama/validation.h"
+#include "mini-llama/cpu/ops_dispatch.h"
+#include "mini-llama/validation.h"
 
 namespace mini_llama {
 

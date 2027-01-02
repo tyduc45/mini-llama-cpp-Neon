@@ -10,7 +10,7 @@
 namespace mini_llama::cuda {
 namespace {
 
-ModelConfig Validate(const MiniLlamaModel& src) {
+ModelConfig Validate(const ModelWeights& src) {
   const auto& c = src.config;
   if (c.n_layers <= 0 || src.layers.size() != static_cast<std::size_t>(c.n_layers) ||
       c.dim <= 0 || c.hidden_dim <= 0 || c.vocab_size <= 0 || c.max_seq_len <= 0 ||
@@ -46,7 +46,7 @@ CudaTensor Bias(const QuantizedTensor& src, int size) {
 
 }  // namespace
 
-CudaModel::CudaModel(const MiniLlamaModel& src)
+CudaModel::CudaModel(const ModelWeights& src)
     : config(Validate(src)),
       token_embedding(Matrix(src.token_embedding, config.vocab_size, config.dim)),
       final_norm(Vector(src.final_norm, config.dim)) {

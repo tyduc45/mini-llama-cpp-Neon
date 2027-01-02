@@ -36,14 +36,15 @@ void CudaDeviceBuffer::Download(void* dst, std::size_t count) const {
 
 void CudaDeviceBuffer::CopyFrom(const CudaDeviceBuffer& src, std::size_t from,
                                 std::size_t to, std::size_t count) {
-  if (from > src.bytes() || count > src.bytes() - from ||
-      to > bytes() || count > bytes() - to) {
+  if (from > src.bytes() || count > src.bytes() - from || to > bytes() ||
+      count > bytes() - to) {
     throw std::out_of_range("CUDA copy exceeds buffer");
   }
   if (count) {
     auto* dst = static_cast<std::byte*>(data()) + to;
     const auto* input = static_cast<const std::byte*>(src.data()) + from;
-    Check(cudaMemcpyAsync(dst, input, count, cudaMemcpyDeviceToDevice), "device copy");
+    Check(cudaMemcpyAsync(dst, input, count, cudaMemcpyDeviceToDevice),
+          "device copy");
   }
 }
 

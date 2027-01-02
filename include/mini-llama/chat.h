@@ -1,76 +1,51 @@
 // Copyright (c) 2026 yus3nable
 // SPDX-License-Identifier: MIT
 
-#ifndef INCLUDE_MINI_LLAMA_CHAT_H_
-#define INCLUDE_MINI_LLAMA_CHAT_H_
+#pragma once
 
-#include <cstddef>
-#include <functional>
-#include <memory>
 #include <string>
 #include <vector>
 
-#ifdef MINI_LLAMA_USE_CUDA
-#include "./cuda/kv_cache.h"
-#endif
-#include "./kv_cache.h"
-#include "./radix_tree.h"
-#include "./sampler.h"
+#include "engine.h"
 
 namespace mini_llama {
 
-struct MiniLlamaModel;
+class ArgumentParser;
+
+void RegisterSamplingArgs(ArgumentParser& parser, SamplingParams& params);
+bool ParseSamplingUpdate(const std::string& line, SamplingParams& params);
 
 struct ChatMessage {
-  std::string role; // "system", "user", "assistant"
+  std::string role;
   std::string content;
 };
 
-// 文本消息、已计算的 token 序列和累计统计分别更新。
+template <class Backend>
 class ChatSession {
-public:
-  std::vector<ChatMessage> messages;
-  std::vector<int> token_history;
-  RadixTree prefix_cache; // 只索引 token 序列，不持有 KV 张量。
-  SamplingParams sampling_params;
+ public:
+  explicit ChatSession(MiniLLamaEngine<Backend>& engine) : engine_(engine) {}
 
-  int total_prompt_tokens = 0;
-  int total_generated_tokens = 0;
-  double total_time_ms = 0.0;
+  MiniLLamaEngine<Backend>& engine() { return engine_; }
+  const std::vector<ChatMessage>& messages() const { return messages_; }
 
-  int last_reused_tokens = 0;
+  void AddMessage(const std::string& role, const std::string& content) {
+    messages_.push_back({role, content});
+  }
 
-  ChatSession() = default;
+  void DiscardLastMessage() {
+    if (!messages_.empty()) {
+      messages_.pop_back();
+    }
+  }
 
-  // prompt 是本轮完整对话的 token。模型在会话期间保持不变。
-  std::vector<int> GenerateTurn(const MiniLlamaModel &model,
-                                const std::vector<int> &prompt, int n_predict,
-                                int eos_id = -1,
-                                const std::function<void(int)>& on_token = {});
+  void Clear() {
+    messages_.clear();
+    engine_.Reset();
+  }
 
-  // 保留采样参数，清空本轮会话的所有记录。
-  void Clear();
-
-  void AddMessage(const std::string &role, const std::string &content);
-
-  void RecordTurn(int prompt_tokens, int generated_tokens, double time_ms);
-
-  void SetTokenHistory(const std::vector<int> &tokens);
-
-  void AppendToken(int token);
-
-  void RecordPrefix(const std::vector<int> &tokens);
-
-  std::size_t LongestCachedPrefix(const std::vector<int> &tokens) const;
-
-private:
-  const MiniLlamaModel *cached_model_ = nullptr;
-  std::unique_ptr<KVCache> kv_cache_;
-#ifdef MINI_LLAMA_USE_CUDA
-  std::unique_ptr<cuda::CudaKVCache> cuda_kv_cache_;
-#endif
+ private:
+  MiniLLamaEngine<Backend>& engine_;
+  std::vector<ChatMessage> messages_;
 };
 
-} // namespace mini_llama
-
-#endif // INCLUDE_MINI_LLAMA_CHAT_H_
+}  // namespace mini_llama

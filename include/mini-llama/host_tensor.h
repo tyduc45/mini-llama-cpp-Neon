@@ -1,5 +1,5 @@
-#ifndef INCLUDE_MINI_LLAMA_TENSOR_H
-#define INCLUDE_MINI_LLAMA_TENSOR_H
+#ifndef INCLUDE_MINI_LLAMA_HOST_TENSOR_H
+#define INCLUDE_MINI_LLAMA_HOST_TENSOR_H
 
 #include <cstddef>
 #include <vector>
@@ -35,9 +35,5 @@ struct Tensor {
   float at3(int i, int j, int k) const;
   float at4(int i, int j, int k, int w) const;
 };
-Tensor MakeTensor1D(int i, float fill = 0.0);
-Tensor MakeTensor2D(int i, int j, float fill = 0.0f);
-Tensor MakeTensor3D(int i, int j, int k, float fill = 0.0f);
-Tensor MakeTensor4D(int i, int j, int k, int w, float fill = 0.0f);
 }  // namespace mini_llama
 #endif

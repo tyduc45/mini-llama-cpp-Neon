@@ -4,12 +4,13 @@
 #include <type_traits>
 
 #include "mini-llama/chat.h"
-#include "mini-llama/cuda/forward.h"
+#include "mini-llama/cuda/backend.h"
+#include "mini-llama/cpu/backend.h"
 #include "mini-llama/cuda/ops.h"
 #include "mini-llama/cuda/quant_registry.h"
-#include "mini-llama/forward.h"
+#include "mini-llama/cpu/forward.h"
 #include "mini-llama/generate.h"
-#include "mini-llama/ops.h"
+#include "mini-llama/cpu/ops.h"
 #include "mini-llama/quantized_block.h"
 #include "test_main.h"
 
@@ -81,8 +82,58 @@ bool QuantizedOps() {
   MINI_LLAMA_ASSERT_THROWS_WITH(gpu::GetQuantOps(static_cast<GgmlType>(999)),
                                 std::invalid_argument, "unsupported");
   auto x = Sample({64}, 55);
-  return Close(gpu::Linear(CudaTensor::Upload(x), device).Download(),
-               Linear(x, weight.Dequantize()));
+  auto expected = Linear(x, weight.Dequantize());
+  const auto input = CudaTensor::Upload(x);
+  MINI_LLAMA_ASSERT_TRUE(Close(gpu::Linear(input, device).Download(), expected));
+  const auto add = Sample({3}, 41);
+  const auto bias = CudaTensor::Upload(add);
+  for (int j = 0; j < 3; ++j) {
+    expected.data[j] += add.data[j];
+  }
+  MINI_LLAMA_ASSERT_THROWS_WITH(gpu::Linear(input, device, &input),
+                                std::invalid_argument, "shape");
+  return Close(gpu::Linear(input, device, &bias).Download(), expected);
+}
+
+bool WriteWideKV() {
+  // 每行 3 * 64 = 192 个元素，覆盖写入循环的第二次迭代。
+  KVCache host(2, 2, 3, 64);
+  gpu::CudaKVCache cache(2, 2, 3, 64);
+  for (int layer = 0; layer < 2; ++layer) {
+    for (int pos = 0; pos < 2; ++pos) {
+      const auto k = Sample({3, 64}, layer * 2 + pos + 1);
+      const auto v = Sample({3, 64}, layer * 2 + pos + 5);
+      host.Write(layer, pos, k, v);
+      cache.Write(layer, pos, CudaTensor::Upload(k), CudaTensor::Upload(v));
+    }
+  }
+  const auto wrong = CudaTensor::Upload(Sample({2, 64}, 1));
+  MINI_LLAMA_ASSERT_THROWS_WITH(cache.Write(0, 0, wrong, wrong),
+                                std::invalid_argument, "shape");
+  MINI_LLAMA_ASSERT_EQ(host.keys.data, cache.keys().Download().data);
+  MINI_LLAMA_ASSERT_EQ(host.values.data, cache.values().Download().data);
+  return true;
+}
+
+bool AttentionCrossesSharedLimit() {
+  constexpr int length = 129;
+  constexpr int dim = 160;
+  KVCache host(1, length, 2, dim);
+  gpu::CudaKVCache device(1, length, 2, dim);
+  for (int pos = 0; pos < length; ++pos) {
+    const auto k = Sample({2, dim}, pos + 2);
+    const auto v = Sample({2, dim}, pos + 3);
+    device.Write(0, pos, CudaTensor::Upload(k), CudaTensor::Upload(v));
+    if (pos < 126) {
+      host.Write(0, pos, k, v);
+      continue;
+    }
+    const auto q = Sample({4, dim}, pos + 1);
+    const auto actual = gpu::Attention(CudaTensor::Upload(q), device, 0, pos);
+    MINI_LLAMA_ASSERT_TRUE(Close(actual.Download(),
+                                 AttentionForward(q, k, v, pos, 0, host)));
+  }
+  return true;
 }
 
 bool AttentionAndGrowth() {
@@ -108,8 +159,8 @@ bool AttentionAndGrowth() {
   return true;
 }
 
-MiniLlamaModel Tiny(RopeType type) {
-  MiniLlamaModel m;
+ModelWeights Tiny(RopeType type) {
+  ModelWeights m;
   m.config = {11, 8, 13, 2, 2, 1, 4, 64, 10000.0f, 1e-5f, type};
   m.token_embedding = QuantizedTensor(Sample({11, 8}, 1));
   m.lm_head = QuantizedTensor(Sample({11, 8}, 2));
@@ -136,27 +187,49 @@ MiniLlamaModel Tiny(RopeType type) {
 
 bool ForwardAndChat() {
   for (auto type : {RopeType::kNeoX, RopeType::kNormal}) {
-    const auto host = Tiny(type);
-    const auto device = PrepareModel(host, MiniLlamaDeviceType::kCuda);
+    const auto weights = Tiny(type);
+    const auto host = CpuBackend::Prepare(weights);
+    const auto device = CudaBackend::Prepare(weights);
+    static_assert(!std::is_constructible_v<MiniLLamaEngine<CpuBackend>,
+                                           const gpu::CudaModel&>);
+    static_assert(!std::is_constructible_v<MiniLLamaEngine<CudaBackend>,
+                                           const MiniLlamaModel&>);
     KVCache cpu(2, 6, 1, 4);
     gpu::CudaKVCache gpu_cache(2, 6, 1, 4);
     const std::vector<int> prompt{1, 2, 3, 4};
     auto expected = ForwardBatch(host, prompt, 0, cpu);
-    auto actual = gpu::ForwardBatch(*device.cuda_weights, prompt, 0, gpu_cache);
+    auto actual = gpu::ForwardBatch(device, prompt, 0, gpu_cache);
     MINI_LLAMA_ASSERT_TRUE(Close(expected, actual));
-    ChatSession session;
+    MiniLLamaEngine<CudaBackend> engine(device);
+    ChatSession<CudaBackend> session(engine);
     std::vector<int> streamed;
-    const auto first = session.GenerateTurn(device, {1, 2}, 2, -1,
-                                             [&](int token) { streamed.push_back(token); });
+    const auto first = engine.Generate(
+        {1, 2}, {2, -1, [&](int token) { streamed.push_back(token); }});
     MINI_LLAMA_ASSERT_EQ(first, streamed);
     const std::vector<int> next{1, 2, first[0], first[1], 7};
-    MINI_LLAMA_ASSERT_EQ(session.GenerateTurn(device, next, 3), Generate(host, next, 3));
-    MINI_LLAMA_ASSERT_EQ(session.last_reused_tokens, 3);
-    MINI_LLAMA_ASSERT_EQ(session.GenerateTurn(device, prompt, 3), Generate(device, prompt, 3));
+    MINI_LLAMA_ASSERT_EQ(engine.Generate(next, {3}), Generate(host, next, 3));
+    MINI_LLAMA_ASSERT_EQ(engine.GetStats().decode_tokens, 2);
+    MINI_LLAMA_ASSERT_EQ(engine.GetStats().reused_tokens, 3);
+    MINI_LLAMA_ASSERT_EQ(engine.GetTotals().generated_tokens, 5);
+    MINI_LLAMA_ASSERT_EQ(engine.Generate(prompt, {3}), Generate(device, prompt, 3));
     session.Clear();
-    session.GenerateTurn(device, prompt, 1);
-    MINI_LLAMA_ASSERT_EQ(session.last_reused_tokens, 0);
+    engine.Generate(prompt, {1});
+    MINI_LLAMA_ASSERT_EQ(engine.GetStats().reused_tokens, 0);
   }
+  return true;
+}
+
+bool GenerateOnBothBackends() {
+  const auto weights = Tiny(RopeType::kNeoX);
+  const auto cpu = CpuBackend::Prepare(weights);
+  const auto gpu = CudaBackend::Prepare(weights);
+  const std::vector<int> prompt{1, 2, 3};
+  const auto expected = Generate<CpuBackend>(cpu, prompt, 3);
+  MINI_LLAMA_ASSERT_EQ(Generate<CudaBackend>(gpu, prompt, 3), expected);
+  MINI_LLAMA_ASSERT_EQ(Generate(gpu, prompt, 3, {}, expected.front()).size(), 1u);
+  const SamplingParams params{0.7f, 3, 42};
+  MiniLLamaEngine<CudaBackend> engine(gpu, params);
+  MINI_LLAMA_ASSERT_EQ(Generate(gpu, prompt, 3, params), engine.Generate(prompt, {3}));
   return true;
 }
 
@@ -164,8 +237,11 @@ struct CudaTests {
   CudaTests() {
     RegistryTest("cuda_buffer_tensor", BufferAndTensor);
     RegistryTest("cuda_quantized_ops", QuantizedOps);
+    RegistryTest("cuda_write_wide_kv", WriteWideKV);
     RegistryTest("cuda_attention_growth", AttentionAndGrowth);
+    RegistryTest("cuda_attention_shared_limit", AttentionCrossesSharedLimit);
     RegistryTest("cuda_forward_chat", ForwardAndChat);
+    RegistryTest("cuda_generate", GenerateOnBothBackends);
   }
 } tests;
 }  // namespace

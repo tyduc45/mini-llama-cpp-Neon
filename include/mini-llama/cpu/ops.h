@@ -1,7 +1,7 @@
 #ifndef INCLUDE_MINI_LLAMA_OPS_H_
 #define INCLUDE_MINI_LLAMA_OPS_H_
 
-#include "model.h"
+#include "mini-llama/model_config.h"
 #include "tensor.h"
 
 namespace mini_llama {

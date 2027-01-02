@@ -5,9 +5,9 @@
 #include <stdexcept>
 #include <string_view>
 
-#include "mini-llama/forward.h"
+#include "mini-llama/cpu/backend.h"
 #include "mini-llama/gguf_loader.h"
-#include "mini-llama/ops.h"
+#include "mini-llama/cpu/ops.h"
 
 namespace mini_llama {
 namespace {
@@ -42,8 +42,7 @@ void DumpLogits(const Tensor& logits, const std::filesystem::path& dir,
 void RunForward(const std::string& path, const std::filesystem::path& dir,
                 const std::vector<int>& tokens) {
   const auto model = LoadGgufModel(path);
-  const auto device = MiniLlamaDeviceType::kCpu;
-  const auto cpu_model = PrepareModel(model, device);
+  const auto cpu_model = CpuBackend::Prepare(model);
   const auto& c = cpu_model.config;
   if (tokens.size() > static_cast<std::size_t>(c.max_seq_len)) {
     throw std::invalid_argument("input exceeds context length");

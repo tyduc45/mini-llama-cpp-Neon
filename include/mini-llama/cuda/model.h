@@ -2,9 +2,13 @@
 
 #include <optional>
 
-#include "mini-llama/model.h"
+#include "mini-llama/model_weights.h"
 #include "quantized_tensor.h"
 #include "tensor.h"
+
+namespace mini_llama {
+struct CudaBackend;
+}
 
 namespace mini_llama::cuda {
 
@@ -18,7 +22,9 @@ struct CudaLayerWeights {
 };
 
 struct CudaModel {
-  explicit CudaModel(const MiniLlamaModel& src);
+  using Backend = CudaBackend;
+
+  explicit CudaModel(const ModelWeights& src);
 
   ModelConfig config;
   CudaQuantizedTensor token_embedding;

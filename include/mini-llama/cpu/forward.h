@@ -15,7 +15,7 @@ Tensor AttentionForward(const Tensor &q, const Tensor &k, const Tensor &v,
                         int pos, int layer, KVCache &kv_cache);
 
 // 输入、输出均为 [dim]。同一 token 的所有层使用相同的 pos。
-Tensor ForwardLayer(const Tensor &x, const LayerWeights &weights,
+Tensor ForwardLayer(const Tensor &x, const CpuLayerWeights &weights,
                     const ModelConfig &config, int pos, int layer,
                     KVCache &kv_cache);
 

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "device_buffer.h"
-#include "mini-llama/tensor.h"
+#include "mini-llama/host_tensor.h"
 
 namespace mini_llama::cuda {
 

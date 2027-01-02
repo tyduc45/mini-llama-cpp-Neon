@@ -255,6 +255,6 @@ static_assert(sizeof(BlockNVFP4) == 36);
 static_assert(sizeof(BlockQ10) == 18);
 static_assert(sizeof(BlockQ20) == 18);
 
-} // namespace mini_llama
+}  // namespace mini_llama
 
-#endif // INCLUDE_MINI_LLAMA_QUANTIZED_BLOCK_H_
+#endif  // INCLUDE_MINI_LLAMA_QUANTIZED_BLOCK_H_

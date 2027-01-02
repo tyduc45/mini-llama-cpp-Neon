@@ -46,9 +46,90 @@ model=../mini-llama-ref/mini-llama-cpp/models/chat/Qwen2-0.5B-Instruct-Q8_0.gguf
   想随机采样时设为正数，例如 0.7。
 - `--top-k` 限制参与采样的候选数量。默认 0 保留整个词表，1 始终选最高分。
 - `--seed` 默认为 0，表示随机种子。非零值让每轮从指定种子开始采样。
-  `/clear` 清空历史，保留启动时传入的采样参数。
+  `/clear` 清空历史，保留当前采样参数。
 - `--backend` 与 `--device` 都接受 `cpu` 和 `cuda`。
   `--prompt`、`--n-predict` 分别与 `-p`、`-n` 等价。
+
+## 如何在对话中调参、查看推理速度？
+
+```text
+/params
+/set temperature 0.7
+/set top_k 20
+/set seed 42
+请解释 CPU 缓存的作用。
+/stats
+```
+
+- `/set` 每次修改一个参数，下一轮生效，保留对话和 KV。`top-k` 与 `top_k` 等价。
+  参数无效时整份配置保持不变。`/clear` 清空对话、KV 和统计，保留最新采样参数。
+- `/stats` 显示最近一轮及累计吞吐量。给 `run` 或 `generate` 加 `--stats`，
+  每轮结束后会自动把统计写入标准错误流。
+- `prompt` 是完整输入长度。`prefill = prompt - reused` 是实际预填充长度。
+  `generated` 包括采样到的结束符。末位无需回送，生成 64 个 token 要解码 64 - 1 = 63 次。
+- `prefill_ms`、`decode_ms` 和 `sample_ms` 分别统计预填充、逐词前向和采样耗时。
+  `total_ms` 还包含缓存管理和流式回调，排除模型加载、提示词分词和生成后的整段解码。
+  `tokens/s = generated × 1000 / total_ms`。累计速度用累计生成量除以累计用时。
+
+## 如何在启动时选定后端并复用引擎？
+
+```cpp
+#include "mini-llama/chat.h"
+#include "mini-llama/cpu/backend.h"
+#ifdef MINI_LLAMA_USE_CUDA
+#include "mini-llama/cuda/backend.h"
+#endif
+
+template <class Backend>
+void RunPrompt(const mini_llama::ModelWeights& weights,
+               const std::vector<int>& prompt, int eos_id) {
+  const auto model = Backend::Prepare(weights);
+  mini_llama::MiniLLamaEngine<Backend> engine(model);
+  mini_llama::ChatSession<Backend> session(engine);
+  engine.SetSamplingParams({0.7f, 20, 42});
+  const auto ids = engine.Generate(prompt, {64, eos_id});
+  const auto stats = engine.GetStats();
+}
+```
+
+- 同一条提示词可以在 CPU 或 GPU 上运行。`Backend` 本质上就是一组编译期确定的类型和函数。
+  `Run` 只在初始化时判断设备，构造对应的引擎，再把引擎引用传给 `RunSession`。
+- `CpuBackend` 使用 `MiniLlamaModel` 和 `KVCache`。
+  `CudaBackend` 使用 `cuda::CudaModel` 和 `cuda::CudaKVCache`。
+  两端共用 `Generate`，分别调用各自的 `ForwardBatch`、`ForwardToken` 和算子。
+- `ChatSession` 管理消息并借用引擎，引擎借用模型。按模型、引擎、会话的顺序构造。
+  每轮传入完整提示词，`RadixTree` 索引当前 KV 序列，只计算未命中的部分。
+  完全命中时仍需重算最后一个位置来获得词表分数。
+- `GenerationConfig` 依次指定生成上限、结束符和可选的逐 token 回调。
+  `GetStats()` 返回最近一轮统计，`GetTotals()` 返回累计统计。
+  `session.Clear()` 清空消息并调用 `engine.Reset()`，保留模型与采样参数。
+
+## 如何分别用 CPU 和 GPU 做一次生成？
+
+```cpp
+#include "mini-llama/cpu/backend.h"
+#include "mini-llama/cuda/backend.h"
+#include "mini-llama/generate.h"
+#include "mini-llama/gguf_loader.h"
+
+void Compare(const std::string& path, const std::vector<int>& prompt, int eos_id) {
+  using namespace mini_llama;
+  const ModelWeights weights = LoadGgufModel(path);
+  const auto cpu = PrepareCpuModel(weights);
+  const cuda::CudaModel gpu(weights);
+  const auto cpu_ids = Generate<CpuBackend>(cpu, prompt, 64, {}, eos_id);
+  const auto gpu_ids = Generate<CudaBackend>(gpu, prompt, 64, {}, eos_id);
+}
+```
+
+- 这段对比代码需要启用 CUDA。只使用一个后端时只需包含对应的 `backend.h`。
+  `Generate(cpu, ...)` 和 `Generate(gpu, ...)` 也可以直接从模型类型推导后端。
+- `LoadGgufModel` 返回 `model_weights.h` 定义的原始权重 `ModelWeights`。
+  CPU 在 `src/cpu/model.cc` 展开计算权重，CUDA 在 `src/cuda/model.cc` 上传权重。
+  两端共享 `model_config.h` 中的配置和 `host_tensor.h` 中的主机张量。
+- `generate.h` 中的自由函数每次创建一个引擎，适合单次推理。
+  多轮会话直接复用引擎，`engine.tpp` 中的生成循环负责缓存管理、采样和计时。
+  `inference_stats.h` 定义每轮与累计统计使用的数据结构。
 
 ## 如何给命令行添加新参数？
 
@@ -69,7 +150,7 @@ void RegisterSamplingArgs(ArgumentParser& parser, SamplingParams& params) {
   绑定对象要存活到 `parse_args` 结束。
 - `add_subcommand` 为每个命令单独注册参数，`add_positional` 注册必填位置参数。
   `parse_args` 只将选中命令的参数写回配置，打印帮助时返回 `false`。
-- `src/main.cc` 负责注册和传递配置，`src/sampler.cc` 负责采样。
+- `src/chat.cc` 为命令行和 `/set` 复用采样参数注册逻辑，`src/sampler.cc` 负责采样。
 
 ## 如何验证 CUDA 推理？
 
@@ -81,7 +162,10 @@ cmake --build build-cuda --target verify_cuda_forward -j8
 ./build-cuda/test/verify_cuda_forward "$model" 151644 8948 198 2610 525 264
 ```
 
-- `cuda_tests` 覆盖显存所有权、权重解码、多头注意力、缓存扩容和会话复用。
+- `cuda_tests` 覆盖显存所有权、权重解码、两端单次生成、缓存扩容和会话复用。
+- 当 KV 序列长度不超过 128 时，`ShortAttention` 在一个 CUDA 内核里完成
+  打分、Softmax 和加权求和。更长序列走分步实现。
+  `cuda_attention_shared_limit` 与 CPU 逐项对比长度 127、128、129 的结果。
 - `verify_cuda_forward` 比较每个位置的整份词表分数，检查首选 token、
   最大绝对误差、平均绝对误差和余弦相似度。任一位置不达标就返回失败。
 
@@ -153,7 +237,7 @@ const auto &wk = model.layers.at(0).wk;
 The loader binds Qwen2 and Llama weights to a read-only file mapping.
 Each weight keeps the mapping alive and exposes its original encoding through
 `Type()`, `Data()` and `ByteSize()`. The last dimension of `Shape()` is the row width.
-Use `PrepareModel(model, MiniLlamaDeviceType::kCpu)` before running CPU inference.
+Use `CpuBackend::Prepare(model)` before running CPU inference.
 
 ```bash
 cmake -S . -B build-weights -DBUILD_TESTING=ON
@@ -167,14 +251,13 @@ It checks shapes, types, relative offsets, every stored byte and output weight s
 # How do I compare Qwen2 CPU logits with PyTorch and ref?
 
 ```cpp
-#include "mini-llama/forward.h"
+#include "mini-llama/cpu/backend.h"
 #include "mini-llama/gguf_loader.h"
 
 mini_llama::Tensor FirstStep(const std::string& path, int token) {
   using namespace mini_llama;
   const auto model = LoadGgufModel(path);
-  const auto device = MiniLlamaDeviceType::kCpu;
-  const auto cpu_model = PrepareModel(model, device);
+  const auto cpu_model = CpuBackend::Prepare(model);
   const auto& c = cpu_model.config;
   KVCache cache(c.n_layers, 1, c.n_kv_heads, c.head_dim);
   return ForwardToken(cpu_model, token, 0, cache);

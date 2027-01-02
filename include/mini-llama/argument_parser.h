@@ -111,7 +111,8 @@ class Argument : public detail::ArgumentBase {
         return value;
       }
     }
-    throw std::invalid_argument("invalid value for " + name + ": " + std::string(text));
+    throw std::invalid_argument("invalid value for " + name + ": " +
+                                std::string(text));
   }
 
   void read(std::string_view text) override {
@@ -120,7 +121,8 @@ class Argument : public detail::ArgumentBase {
     }
     const T value = convert(text);
     if ((lower_ && value < *lower_) || (upper_ && value > *upper_)) {
-      throw std::invalid_argument("value out of range for " + name + ": " + std::string(text));
+      throw std::invalid_argument("value out of range for " + name + ": " +
+                                  std::string(text));
     }
     if (!choices_.empty() &&
         std::find(choices_.begin(), choices_.end(), value) == choices_.end()) {
@@ -159,16 +161,19 @@ class ArgumentParser {
     return bind(std::move(name), {}, target, true);
   }
 
-  ArgumentParser& add_subcommand(std::string name, std::string description = "");
+  ArgumentParser& add_subcommand(std::string name,
+                                 std::string description = "");
 
   // 绑定的变量需要存活到解析结束。打印帮助时返回 false，不写入任何变量。
-  bool parse_args(int argc, const char* const argv[], std::ostream& out = std::cout);
+  bool parse_args(int argc, const char* const argv[],
+                  std::ostream& out = std::cout);
   void print_help(std::ostream& out = std::cout) const;
   const std::string& command() const { return command_; }
 
  private:
   template <class T>
-  Argument<T>& bind(std::string name, std::string alias, T& target, bool positional) {
+  Argument<T>& bind(std::string name, std::string alias, T& target,
+                    bool positional) {
     check_name(name, positional);
     if (!alias.empty()) {
       check_name(alias, false);

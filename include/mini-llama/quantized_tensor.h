@@ -5,7 +5,7 @@
 #include <variant>
 
 #include "ggml_layout.h"
-#include "tensor.h"
+#include "host_tensor.h"
 
 namespace mini_llama {
 

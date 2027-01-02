@@ -1,27 +1,44 @@
 #include "../include/mini-llama/sampler.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numeric>
 #include <stdexcept>
 #include <vector>
 
-#include "../include/mini-llama/ops.h"
 #include "../include/mini-llama/validation.h"
 
 namespace mini_llama {
 namespace {
 
-void ValidateLogits(const Tensor& logits) {
+float CheckedPeak(const Tensor& logits) {
   if (logits.num_dims() != 1 || logits.data.empty()) {
     throw std::runtime_error("sampler: expected nonempty 1D logits");
   }
   logits.ValidateStorage("sampler");
-  for (float value : logits.data) {
-    if (!std::isfinite(value)) {
-      throw std::runtime_error("sampler: logits must be finite");
+  // 分组求最大值，编译器可以并行校验和比较同组的分数。
+  const auto& scores = logits.data;
+  std::array<float, 8> peaks;
+  peaks.fill(scores.front());
+  std::array<unsigned, 8> invalid{};
+  std::size_t i = 0;
+  for (; i + peaks.size() <= scores.size(); i += peaks.size()) {
+    for (std::size_t j = 0; j < peaks.size(); ++j) {
+      const float value = scores[i + j];
+      invalid[j] |= !std::isfinite(value);
+      peaks[j] = std::max(peaks[j], value);
     }
   }
+  float peak = *std::max_element(peaks.begin(), peaks.end());
+  for (; i < scores.size(); ++i) {
+    invalid[0] |= !std::isfinite(scores[i]);
+    peak = std::max(peak, scores[i]);
+  }
+  if (std::any_of(invalid.begin(), invalid.end(), [](unsigned v) { return v; })) {
+    throw std::runtime_error("sampler: logits must be finite");
+  }
+  return peak;
 }
 
 }  // namespace
@@ -33,8 +50,11 @@ MiniSampler::MiniSampler(const SamplingParams& params)
     : MiniSampler(params.seed) {}
 
 int MiniSampler::SampleGreedy(const Tensor& logits) {
-  ValidateLogits(logits);
-  return ArgMax(logits);
+  const float peak = CheckedPeak(logits);
+  const auto& scores = logits.data;
+  // 按原顺序查找，分数相同时返回最小的 token ID。
+  const auto first = std::find(scores.begin(), scores.end(), peak);
+  return static_cast<int>(first - scores.begin());
 }
 
 int MiniSampler::SampleTemperature(const Tensor& logits, float temperature) {
@@ -60,7 +80,7 @@ int MiniSampler::Sample(const Tensor& logits, const SamplingParams& params) {
     return SampleGreedy(logits);
   }
 
-  ValidateLogits(logits);
+  const float peak = CheckedPeak(logits);
   const auto& scores = logits.data;
   std::vector<int> ids(scores.size());
   std::iota(ids.begin(), ids.end(), 0);
@@ -74,7 +94,6 @@ int MiniSampler::Sample(const Tensor& logits, const SamplingParams& params) {
   }
 
   // 先减最大值再除以温度，避免大分数在缩放时溢出。
-  const float peak = *std::max_element(scores.begin(), scores.end());
   std::vector<float> weights;
   weights.reserve(ids.size());
   float sum = 0.0f;

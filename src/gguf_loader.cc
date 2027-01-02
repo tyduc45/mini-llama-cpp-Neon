@@ -139,8 +139,8 @@ LayerWeights LoadLayer(const GgufWeightLoader& weights, const ModelConfig& c,
 
 }  // namespace
 
-MiniLlamaModel LoadGgufModel(const GgufContent& file) {
-  MiniLlamaModel model;
+ModelWeights LoadGgufModel(const GgufContent& file) {
+  ModelWeights model;
   model.config = LoadModelConfig(file);
   const auto& c = model.config;
   const GgufWeightLoader weights(file);
@@ -158,7 +158,7 @@ MiniLlamaModel LoadGgufModel(const GgufContent& file) {
   return model;
 }
 
-MiniLlamaModel LoadGgufModel(const std::string& path) {
+ModelWeights LoadGgufModel(const std::string& path) {
   GgufContent file;
   MapGGufFile(path, file.context);
   InitGgufContent(file);

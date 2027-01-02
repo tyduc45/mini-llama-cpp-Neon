@@ -21,6 +21,22 @@ bool GreedySelection() {
   return true;
 }
 
+bool GreedyAcrossGroups() {
+  for (int n = 1; n <= 33; ++n) {
+    Tensor scores({n}, -5.0f);
+    for (int i = 0; i < n; ++i) {
+      scores.data[i] = -1;
+      scores.data.back() = -1;
+      MINI_LLAMA_ASSERT_EQ(MiniSampler::SampleGreedy(scores), i);
+      scores.data[i] = std::numeric_limits<float>::quiet_NaN();
+      MINI_LLAMA_ASSERT_THROWS_WITH(MiniSampler::SampleGreedy(scores),
+                                    std::runtime_error, "finite");
+      scores.data[i] = -5;
+    }
+  }
+  return true;
+}
+
 bool CheckSequence(int k, const std::vector<int> &expected) {
   Tensor logits({5});
   logits.data = {1.5f, -0.5f, 2.0f, 1.5f, 0.5f};
@@ -63,6 +79,7 @@ bool RejectInvalidSamples() {
 struct SamplerTests {
   SamplerTests() {
     RegistryTest("sampler_greedy", GreedySelection);
+    RegistryTest("sampler_greedy_groups", GreedyAcrossGroups);
     RegistryTest("sampler_seeded_reference", SeededSamplingMatchesReference);
     RegistryTest("sampler_invalid_inputs", RejectInvalidSamples);
   }

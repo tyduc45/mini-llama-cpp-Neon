@@ -1,4 +1,4 @@
-#include "../include/mini-llama/thread_pool.h"
+#include "mini-llama/cpu/thread_pool.h"
 
 #include <algorithm>
 #include <cstdint>

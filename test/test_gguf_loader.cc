@@ -1,4 +1,5 @@
 #include "gguf_fixture.h"
+#include "mini-llama/cpu/backend.h"
 #include "mini-llama/gguf_loader.h"
 #include "test_main.h"
 
@@ -29,7 +30,7 @@ void WriteConfig(GgufFixture& f, uint32_t heads) {
 }
 
 // 文件离开作用域即删除，返回的模型必须能独立保留映射。
-MiniLlamaModel LoadFixture(bool tied, uint32_t heads = 2,
+ModelWeights LoadFixture(bool tied, uint32_t heads = 2,
                            std::string_view norm = "output_norm.weight") {
   GgufFixture f(tied ? 12 : 13, 9);
   WriteConfig(f, heads);
@@ -95,18 +96,18 @@ bool LoadMappedModel() {
 
 bool PrepareMappedWeights() {
   const auto src = LoadFixture(true);
-  const auto cpu = PrepareModel(src, MiniLlamaDeviceType::kCpu);
+  const auto cpu = CpuBackend::Prepare(src);
   MINI_LLAMA_ASSERT_TRUE(src.lm_head.IsQuantized());
   MINI_LLAMA_ASSERT_EQ(cpu.token_embedding.Data(), src.token_embedding.Data());
-  MINI_LLAMA_ASSERT_TRUE(!cpu.lm_head.IsMapped());
-  MINI_LLAMA_ASSERT_EQ(cpu.lm_head.Type(), GgmlType::kF32);
-  MINI_LLAMA_ASSERT_TRUE(cpu.layers.at(0).bq.Empty());
-  MINI_LLAMA_ASSERT_TRUE(!cpu.layers.at(0).bk.IsMapped());
+  MINI_LLAMA_ASSERT_EQ(cpu.lm_head.shape, src.lm_head.Shape());
+  MINI_LLAMA_ASSERT_TRUE(cpu.layers.at(0).bq.data.empty());
+  MINI_LLAMA_ASSERT_EQ(cpu.layers.at(0).bk.data, src.layers.at(0).bk.Dequantize().data);
   MINI_LLAMA_ASSERT_EQ(cpu.token_embedding.ReadRow(1).at1(0), -4.0f);
   for (int i = 0; i < cpu.config.vocab_size; ++i) {
     const auto input = cpu.token_embedding.ReadRow(i);
-    const auto output = cpu.lm_head.ReadRow(i);
-    MINI_LLAMA_ASSERT_EQ(input.data, output.data);
+    for (int j = 0; j < cpu.config.dim; ++j) {
+      MINI_LLAMA_ASSERT_EQ(input.at1(j), cpu.lm_head.at2(i, j));
+    }
   }
   return true;
 }
@@ -115,7 +116,7 @@ bool SeparateOutput() {
   auto model = LoadFixture(false);
   MINI_LLAMA_ASSERT_TRUE(model.lm_head.Data() != model.token_embedding.Data());
   auto embedding = model.token_embedding;
-  model = MiniLlamaModel{};
+  model = ModelWeights{};
   MINI_LLAMA_ASSERT_EQ(embedding.Data()[0], std::byte{42});
   return true;
 }

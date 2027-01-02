@@ -17,16 +17,6 @@ std::size_t CudaKVCache::Offset(int layer, int pos) const {
   return slot * s[2] * s[3];
 }
 
-void CudaKVCache::Write(int layer, int pos, const CudaTensor& k, const CudaTensor& v) {
-  const auto offset = Offset(layer, pos);
-  const auto& s = keys_.shape();
-  if (k.shape() != std::vector<int>{s[2], s[3]} || v.shape() != k.shape()) {
-    throw std::invalid_argument("CUDA KV shape mismatch");
-  }
-  keys_.CopyFrom(k, 0, offset, k.size());
-  values_.CopyFrom(v, 0, offset, v.size());
-}
-
 void CudaKVCache::Reserve(int positions) {
   if (positions <= capacity()) {
     return;

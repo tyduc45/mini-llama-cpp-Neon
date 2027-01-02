@@ -1,4 +1,4 @@
-#include "mini-llama/kv_cache.h"
+#include "mini-llama/cpu/kv_cache.h"
 #include "test_main.h"
 
 #include <stdexcept>
